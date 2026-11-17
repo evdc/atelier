@@ -48,3 +48,9 @@ Written to be picked up cold by an agent: read the ticket, then the files it nam
 | AT-039 | Tickets board view (read-only) | M4 | M | AT-036, AT-037 |
 | AT-040 | Drag tickets between columns | M4 | M | AT-038, AT-039 |
 | AT-041 | Customize board columns and statuses | M4 | M | AT-038, AT-039 |
+| AT-042 | Ticket details: document view, fields, live checklist | M4 | M | AT-036, AT-038, AT-039 |
+| AT-043 | Edit document source (CodeMirror 6, merge-in of agent edits) | M4 | M | AT-042 |
+| AT-044 | Documents: any Markdown file in .atelier/ and the repo | M4 | M | AT-042 |
+| AT-045 | Tickets hold sessions: start from a ticket, sessions on a ticket | M4 | M | AT-042 |
+| AT-046 | Document history: who changed what, and since you last looked | M6 | M | AT-042 |
+| AT-047 | Comments on documents, and sending them to a session as a review | M7 | L | AT-042, AT-044 |

@@ -7,6 +7,7 @@ import "@fontsource/fragment-mono/latin-400.css";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/app.css";
+import "./styles/doc.css";
 
 import { render } from "solid-js/web";
 import { Conn, serverConfig } from "./lib/conn";

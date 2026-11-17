@@ -1,0 +1,249 @@
+/* ── documents and the ticket details sheet ────────────────────────────── */
+.bd {
+  flex-direction: row;
+  position: relative;
+}
+.bd-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.bd-card.sel {
+  border-color: var(--ink);
+}
+.bd-card {
+  cursor: pointer;
+}
+.bd-sheet {
+  flex: 0 0 min(520px, 46%);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--ink);
+  background: var(--card);
+}
+.bd-sheet-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.bd-sheet-bar .close {
+  margin-left: auto;
+}
+.bd-sheet-bar .back {
+  display: none;
+}
+.bd-sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 18px 40px;
+}
+.th-empty {
+  margin: 8px 0;
+}
+
+/* the document */
+.doc .blk > :first-child {
+  margin-top: 0;
+}
+.doc .blk > :last-child {
+  margin-bottom: 0;
+}
+.doc .blk + .blk {
+  margin-top: 10px;
+}
+.doc .md a[data-ticket],
+.doc .md a[data-doc],
+.doc .md a[data-anchor] {
+  cursor: pointer;
+}
+.doc .md input[type="checkbox"] {
+  margin: 0 4px 0 0;
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+.doc .md li:has(> input[type="checkbox"]) {
+  list-style: none;
+  margin-left: -1.1em;
+}
+.doc .md li:has(> input[type="checkbox"]:checked) {
+  color: var(--ink-3);
+}
+.doc .md h1 {
+  font: 400 24px/1.2 var(--f-display);
+}
+.blk.flash {
+  animation: doc-flash 1.6s ease-out;
+}
+@keyframes doc-flash {
+  from {
+    background: color-mix(in oklab, var(--gold) 28%, transparent);
+  }
+  to {
+    background: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .blk.flash {
+    animation: none;
+  }
+}
+.doc-fail {
+  margin: 8px 0;
+}
+.doc-fm {
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+.doc-fm summary {
+  cursor: pointer;
+}
+.doc-fm dl {
+  margin: 6px 0 0;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+}
+.doc-fm dt {
+  font: 11.5px var(--f-mono);
+}
+.doc-fm dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* the ticket lens */
+.th {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.th p {
+  margin: 0;
+}
+.th-id {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.th-id .mark {
+  color: var(--gold);
+}
+.th h2 {
+  margin: 0;
+  font: 400 22px/1.2 var(--f-display);
+}
+.th input {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 0 2px;
+  margin: 0 -2px;
+  border-radius: 0;
+  max-width: 100%;
+}
+.th input:hover {
+  border-color: var(--line);
+}
+.th input:focus {
+  outline: none;
+  border-color: var(--ink);
+  background: var(--paper);
+}
+.th .th-title {
+  width: 100%;
+}
+.th-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font: 12px var(--f-ui);
+}
+.th select {
+  font: inherit;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 2px 6px;
+  border-radius: 0;
+}
+.th [data-tone="done"] {
+  color: var(--green);
+}
+.th [data-tone="live"] {
+  color: var(--blue);
+}
+.th-size {
+  display: inline-flex;
+  border: 1px solid var(--line);
+}
+.th-size button {
+  all: unset;
+  padding: 2px 9px;
+  cursor: pointer;
+  color: var(--ink-3);
+}
+.th-size button + button {
+  border-left: 1px solid var(--line);
+}
+.th-size button.on {
+  background: var(--ink);
+  color: var(--paper);
+}
+.th-chip {
+  font-size: 12px;
+  border-color: var(--line);
+  min-width: 5ch;
+}
+.th-deps {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.th-dep {
+  all: unset;
+  font: 11.5px var(--f-mono);
+  border: 1px solid var(--line);
+  padding: 0 6px;
+  margin-right: 4px;
+  cursor: pointer;
+  color: var(--ink-2);
+}
+.th-dep[data-tone="done"] {
+  color: var(--green);
+}
+.th-dep[data-tone="live"] {
+  color: var(--blue);
+}
+.th-meta {
+  font-size: 12px;
+}
+.th-meta .btn {
+  padding: 0 6px;
+}
+
+@media (max-width: 760px) {
+  .bd-sheet {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    border-left: 0;
+  }
+  .bd-sheet-bar .back {
+    display: inline-flex;
+  }
+  .bd-sheet-bar .close {
+    display: none;
+  }
+}

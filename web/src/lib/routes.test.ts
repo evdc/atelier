@@ -18,4 +18,9 @@ describe("tickets route", () => {
     expect(href({ name: "tickets", project: "p 1" })).toBe("#/p/p%201/tickets");
     expect(parse("#/p/p%201/tickets")).toEqual({ name: "tickets", project: "p 1" });
   });
+  it("opens a ticket's details", () => {
+    expect(href({ name: "tickets", project: "p", ticket: "AT-042" })).toBe("#/p/p/tickets/AT-042");
+    expect(parse("#/p/p/tickets/AT-042")).toEqual({ name: "tickets", project: "p", ticket: "AT-042" });
+    expect(parse("#/p/p/tickets/")).toEqual({ name: "tickets", project: "p" });
+  });
 });

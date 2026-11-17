@@ -1,6 +1,5 @@
 import { For, Show, type Accessor } from "solid-js";
 import type { Column as Col } from "../../lib/board";
-import type { TicketRow } from "../../gen/TicketRow";
 import { Card } from "./Card";
 
 /** A board column. Cards are keyed by row object, which `createView` keeps stable, so a status change
@@ -9,7 +8,8 @@ export function Column(props: {
   col: Accessor<Col>;
   collapsed: boolean;
   onToggle: () => void;
-  onOpen?: (t: TicketRow) => void;
+  /** The open ticket's key. */
+  selected?: string;
 }) {
   const multi = () => props.col().statuses.length > 1;
   return (
@@ -33,7 +33,7 @@ export function Column(props: {
         <div class="cards">
           <For each={props.col().tickets}>
             {(t) => (
-              <Card t={t} showStatus={multi() && t.status !== props.col().status} onOpen={props.onOpen && (() => props.onOpen!(t))} />
+              <Card t={t} showStatus={multi() && t.status !== props.col().status} selected={props.selected === t.key} />
             )}
           </For>
         </div>

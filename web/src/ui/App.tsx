@@ -71,7 +71,7 @@ export function App(props: { conn: Conn }) {
             <Match when={ticketsRoute()}>
               {(r) => (
                 <Show when={r().project} keyed>
-                  {(project) => <TicketsView project={project} />}
+                  {(project) => <TicketsView project={project} ticket={r().ticket} />}
                 </Show>
               )}
             </Match>

@@ -1592,9 +1592,7 @@ async fn doc_view_and_file_write_compare_and_swap() {
     // Rows arrive as the snapshot's or a patch's; find the doc row with this text in either.
     let has = |m: &Value, text: &str| {
         m["watch"] == 2
-            && ["rows", "upsert"]
-                .iter()
-                .any(|k| m[k].as_array().is_some_and(|rs| rs.iter().any(|r| r["text"] == text)))
+            && ["rows", "upsert"].iter().any(|k| m[k].as_array().is_some_and(|rs| rs.iter().any(|r| r["text"] == text)))
     };
     let row_of = |m: &Value| {
         m["rows"].as_array().or(m["upsert"].as_array()).unwrap().iter().find(|r| r["key"] == key).unwrap().clone()

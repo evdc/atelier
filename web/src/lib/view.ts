@@ -14,7 +14,7 @@ export interface View<Row> {
 }
 
 /** Must be called inside a reactive owner (component or createRoot). */
-export function createView<Row extends { id: string; key?: string }>(
+export function createView<Row extends { id?: string; key?: string }>(
   conn: Conn,
   view: ViewName,
   scope: string | null,

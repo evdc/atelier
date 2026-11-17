@@ -7,6 +7,7 @@
 //   #/p/<project>              a project's sessions
 //   #/p/<project>/new          start a session
 //   #/p/<project>/tickets      the project's ticket board
+//   #/p/<project>/tickets/<id> ... with that ticket's details open over it
 //   #/p/<project>/s/<session>  one session
 
 export type Route =
@@ -14,7 +15,7 @@ export type Route =
   | { name: "waiting" }
   | { name: "all" }
   | { name: "new" }
-  | { name: "tickets"; project: string }
+  | { name: "tickets"; project: string; ticket?: string }
   | { name: "sessions"; project: string; session?: string; creating?: boolean; at?: number };
 
 /** The phone's bottom bar. */
@@ -31,7 +32,7 @@ export function parse(hash: string): Route {
         ? { name: "sessions", project, session: parts[3], at }
         : { name: "sessions", project, session: parts[3] };
     }
-    if (parts[2] === "tickets") return { name: "tickets", project };
+    if (parts[2] === "tickets") return parts[3] ? { name: "tickets", project, ticket: parts[3] } : { name: "tickets", project };
     if (parts[2] === "new") return { name: "sessions", project, creating: true };
     return { name: "sessions", project };
   }
@@ -47,7 +48,7 @@ export function href(r: Route): string {
   if (r.name === "all") return "#/sessions";
   if (r.name === "new") return "#/new";
   const p = `#/p/${encodeURIComponent(r.project)}`;
-  if (r.name === "tickets") return `${p}/tickets`;
+  if (r.name === "tickets") return r.ticket ? `${p}/tickets/${encodeURIComponent(r.ticket)}` : `${p}/tickets`;
   if (r.session) return `${p}/s/${encodeURIComponent(r.session)}${r.at ? `?at=${r.at}` : ""}`;
   if (r.creating) return `${p}/new`;
   return p;

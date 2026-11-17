@@ -1,20 +1,22 @@
-import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, lazy, onCleanup, Show } from "solid-js";
 import type { BoardRow } from "../gen/BoardRow";
 import type { TicketRow } from "../gen/TicketRow";
 import { columns, overlay, settle, withMove, type Pending } from "../lib/board";
 import { createDrag } from "../lib/drag";
 import { serverConfig } from "../lib/conn";
 import { canOpenIn, openIn } from "../lib/openin";
-import { href, NARROW } from "../lib/router";
+import { go, href, NARROW } from "../lib/router";
 import { createView } from "../lib/view";
 import { setTicketCount } from "../lib/tickets";
 import { useApp } from "./context";
 import { Column } from "./board/Column";
 import { BoardEditor } from "./board/BoardEditor";
 import { MoveMenu } from "./board/MoveMenu";
+// Loaded on first open: the board is most visits, and the sheet brings the merge, the editors and the renderer.
+const TicketDetails = lazy(() => import("./TicketDetails").then((m) => ({ default: m.TicketDetails })));
 
-/** The project's ticket board (read-only). Watches `tickets` and `board` only while open. */
-export function TicketsView(props: { project: string }) {
+/** The project's ticket board, with the open ticket's details beside it. Watches `tickets` and `board` only while open. */
+export function TicketsView(props: { project: string; ticket?: string }) {
   const { conn, projects } = useApp();
   const project = () => projects.get(props.project);
   const tickets = createView<TicketRow>(conn, "tickets", props.project, () => 0, "key");
@@ -59,11 +61,19 @@ export function TicketsView(props: { project: string }) {
     setMenu(null);
   };
   const menuFrom = () => cols().find((c) => c.tickets.some((t) => t.key === menu()?.key))?.title ?? "";
+  const openTicket = (id?: string) => go({ name: "tickets", project: props.project, ticket: id });
   const onKeyDown = (e: KeyboardEvent) => {
     const el = e.target as HTMLElement;
-    if (!el.classList.contains("bd-card") || (e.key !== "Enter" && e.key !== " ")) return;
+    if (!el.classList.contains("bd-card")) return;
+    if (e.key === "o") return openTicket(tickets.get(el.dataset.key!)?.id);
+    if (e.key !== "Enter" && e.key !== " ") return;
     e.preventDefault();
     openMenu(el.dataset.key!, el);
+  };
+  // A card click opens its details. A drag's trailing click is eaten by `createDrag`.
+  const onClick = (e: MouseEvent) => {
+    const card = (e.target as HTMLElement).closest<HTMLElement>(".bd-card");
+    if (card) openTicket(tickets.get(card.dataset.key!)?.id);
   };
 
   const ready = () => tickets.ready() && board.ready();
@@ -103,15 +113,17 @@ export function TicketsView(props: { project: string }) {
     onMenu: openMenu,
   });
 
-  const open = () => {
+  const openEditor = () => {
     const p = project();
     return p && canOpenIn(serverConfig()?.url ?? "")
       ? (t: TicketRow) => void openIn("editor", `${p.path}/${t.path}`).catch(showFail)
       : undefined;
   };
+  const ticketKey = () => props.ticket && `${props.project}/.atelier/tickets/${props.ticket}.md`;
 
   return (
-    <div class="bd">
+    <div class="bd" classList={{ "has-sheet": !!props.ticket }}>
+      <div class="bd-main">
       <header class="list-h">
         <a class="btn quiet back" href={href({ name: "sessions", project: props.project })} aria-label="Sessions">
           ‹
@@ -148,11 +160,11 @@ export function TicketsView(props: { project: string }) {
             </For>
           </nav>
         </Show>
-        <div class="bd-cols" ref={scroller} onScroll={onScroll} onPointerDown={onDown} onKeyDown={onKeyDown}>
+        <div class="bd-cols" ref={scroller} onScroll={onScroll} onPointerDown={onDown} onKeyDown={onKeyDown} onClick={onClick}>
           {/* Index, not For: `columns()` builds fresh objects on every change, and Index keeps each
               column's DOM, so only the cards that moved re-render. */}
           <Index each={cols()}>
-            {(c) => <Column col={c} collapsed={shut(c().title, c().collapsed)} onToggle={() => flip(c().title)} onOpen={open()} />}
+            {(c) => <Column col={c} collapsed={shut(c().title, c().collapsed)} onToggle={() => flip(c().title)} selected={ticketKey()} />}
           </Index>
         </div>
       </Show>
@@ -179,6 +191,27 @@ export function TicketsView(props: { project: string }) {
           onClose={() => setEditing(false)}
           onSaved={() => setFlipped(new Set())}
         />
+      </Show>
+      </div>
+      <Show when={props.ticket}>
+        {(id) => (
+          // Keyed by id: another ticket gets its own `doc` watch.
+          <Show when={id()} keyed>
+            {(id) => (
+              <TicketDetails
+                project={props.project}
+                id={id}
+                ticket={tickets.get(`${props.project}/.atelier/tickets/${id}.md`)}
+                loaded={tickets.ready()}
+                statuses={row()?.config.statuses ?? []}
+                statusOf={(d) => tickets.list().find((t) => t.id === d)?.status}
+                onOpen={openTicket}
+                onClose={() => openTicket()}
+                onOpenEditor={openEditor()}
+              />
+            )}
+          </Show>
+        )}
       </Show>
     </div>
   );

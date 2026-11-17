@@ -1,13 +1,13 @@
 import { For, Show } from "solid-js";
 import type { TicketRow } from "../../gen/TicketRow";
 
-/** One ticket. `status` is shown only when the column holds several (the caller says so), and `onOpen`
- *  adds an "Open in editor" action. Drag-and-drop wraps this; it doesn't know about it. */
-export function Card(props: { t: TicketRow; showStatus: boolean; onOpen?: () => void }) {
+/** One ticket. `status` is shown only when the column holds several (the caller says so). Opening it and
+ *  drag-and-drop wrap this; it doesn't know about them. */
+export function Card(props: { t: TicketRow; showStatus: boolean; selected?: boolean }) {
   const t = () => props.t;
   const meta = () => [t().size, t().area].filter(Boolean).join(" · ");
   return (
-    <article class="bd-card" data-key={t().key} tabindex="0">
+    <article class="bd-card" classList={{ sel: props.selected }} data-key={t().key} tabindex="0">
       <header>
         <span class="id">{t().id}</span>
         <Show when={t().problem}>
@@ -37,11 +37,6 @@ export function Card(props: { t: TicketRow; showStatus: boolean; onOpen?: () => 
           after{" "}
           <For each={t().depends}>{(d, i) => <span class="mono">{i() ? `, ${d}` : d}</span>}</For>
         </p>
-      </Show>
-      <Show when={props.onOpen}>
-        <button class="btn quiet open" onClick={() => props.onOpen!()}>
-          Open in editor
-        </button>
       </Show>
     </article>
   );

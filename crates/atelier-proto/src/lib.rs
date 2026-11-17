@@ -182,12 +182,7 @@ pub enum Call {
     /// [`DocRow`], or null to create (refused if the file exists). A mismatch is refused as
     /// `stale: <current hash>` with nothing written; the client merges and retries. Result: none.
     #[serde(rename = "file.write")]
-    FileWrite {
-        project: ProjectId,
-        path: String,
-        text: String,
-        base: Option<String>,
-    },
+    FileWrite { project: ProjectId, path: String, text: String, base: Option<String> },
     /// Directories inside `path` on the server (default: its user's home), for
     /// the add-project picker. Result: [`DirListing`].
     #[serde(rename = "fs.list")]

@@ -283,11 +283,30 @@ pub async fn handle(app: &App, actor: Actor, cause: Option<Seq>, call: Call) -> 
             file_write(app, &actor, &project, &path, text, base.as_deref()).await?;
             Ok(Value::Null)
         }
+        Call::FileRead { project, path, session } => {
+            let root = read_root(app, &project, session.as_ref()).await?;
+            Ok(serde_json::to_value(files::read_inside(std::path::Path::new(&root), &path).await?)?)
+        }
+        Call::FileList { project, session } => {
+            let root = read_root(app, &project, session.as_ref()).await?;
+            Ok(serde_json::to_value(files::list_docs(std::path::Path::new(&root)).await?)?)
+        }
         Call::BoardUpdate { project, config } => {
             board_update(app, &actor, &project, &config).await?;
             Ok(Value::Null)
         }
     }
+}
+
+/// The directory a `file.read`/`file.list` looks in: the project checkout, or the worktree of a session of it.
+async fn read_root(app: &App, project: &ProjectId, session: Option<&SessionId>) -> Result<String> {
+    let p = project_row(app, project.as_str()).await?;
+    let Some(id) = session else { return Ok(p.path) };
+    let s = session_row(app, id).await?;
+    if s.project.as_str() != p.id.as_str() {
+        bail!("{} is in another project", s.title);
+    }
+    Ok(s.workspace.path)
 }
 
 /// Sets a ticket's `status:` line, if the file still says `expect` (when given). The file is the truth: the

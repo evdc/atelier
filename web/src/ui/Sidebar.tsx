@@ -8,7 +8,7 @@ export function Sidebar() {
   const { projects } = useApp();
   const current = () => {
     const r = route();
-    return r.name === "sessions" || r.name === "tickets" ? r.project : null;
+    return r.name === "sessions" || r.name === "tickets" || r.name === "docs" || r.name === "doc" ? r.project : null;
   };
   const project = () => (current() ? projects.get(current()!) : undefined);
 
@@ -60,6 +60,13 @@ export function Sidebar() {
                 <Show when={ticketCount() !== null}>
                   <span class="n">{ticketCount()}</span>
                 </Show>
+              </a>
+              <a
+                class="it"
+                classList={{ on: route().name === "docs" || route().name === "doc" }}
+                href={href({ name: "docs", project: p().id })}
+              >
+                <span>Docs</span>
               </a>
             </>
           )}

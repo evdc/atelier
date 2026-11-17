@@ -33,5 +33,6 @@ export function go(r: Route) {
 export function back() {
   if (depth() > 0) return history.back();
   const r = route();
+  if (r.name === "doc") return go({ name: "docs", project: r.project });
   go(r.name === "sessions" && (r.session || r.creating) ? { name: "sessions", project: r.project } : { name: tab() });
 }

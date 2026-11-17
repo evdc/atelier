@@ -1644,3 +1644,52 @@ async fn doc_view_and_file_write_compare_and_swap() {
     c.until(|m| m["watch"] == 2 && m["remove"].as_array().is_some_and(|r| r.iter().any(|k| *k == key))).await;
     app.supervisor.shutdown().await;
 }
+
+#[tokio::test]
+async fn file_read_stays_inside_the_root() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    std::fs::create_dir_all(repo.join("docs")).unwrap();
+    std::fs::write(repo.join("docs/a.md"), "# A\n").unwrap();
+    std::fs::write(repo.join("bin.dat"), b"a\0b").unwrap();
+    std::fs::write(repo.join("big.md"), vec![b'x'; 1024 * 1024 + 1]).unwrap();
+    let secret = tmp.path().join("secret.md");
+    std::fs::write(&secret, "secret").unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&secret, repo.join("link.md")).unwrap();
+        std::os::unix::fs::symlink(tmp.path(), repo.join("up")).unwrap();
+        // A link that stays inside is fine.
+        std::os::unix::fs::symlink(repo.join("docs/a.md"), repo.join("inside.md")).unwrap();
+    }
+
+    let (app, addr) = boot(tmp.path(), Duration::from_secs(600)).await;
+    let mut c = Client::connect(addr, "secret").await;
+    let pid = c.rpc("project.add", json!({"path": repo.to_str().unwrap()})).await["id"].as_str().unwrap().to_owned();
+    let read = |path: &str| json!({"project": pid, "path": path});
+
+    let ok = c.rpc("file.read", read("docs/a.md")).await;
+    assert_eq!(ok["text"], "# A\n");
+    assert_eq!(ok["hash"].as_str().unwrap().len(), 16);
+    #[cfg(unix)]
+    assert_eq!(c.rpc("file.read", read("inside.md")).await["text"], "# A\n");
+
+    let outside = secret.to_str().unwrap().to_owned();
+    for bad in ["../secret.md", "docs/../../secret.md", outside.as_str(), "/etc/passwd", "link.md", "up/secret.md", ""]
+    {
+        let err = rpc_err(&mut c, "file.read", read(bad)).await;
+        assert!(
+            !err.contains("secret") || err.contains("isn't inside") || err.contains("isn't a path"),
+            "{bad}: {err}"
+        );
+        assert!(
+            err.contains("isn't inside the project") || err.contains("isn't a path") || err.contains("no file"),
+            "{bad}: {err}"
+        );
+    }
+    let list = c.rpc("file.list", json!({"project": pid})).await;
+    assert_eq!(list["paths"], json!(["big.md", "docs/a.md", "inside.md", "link.md"]));
+    assert!(rpc_err(&mut c, "file.read", read("bin.dat")).await.contains("isn't a text file"));
+    assert!(rpc_err(&mut c, "file.read", read("big.md")).await.contains("over 1024 KB"));
+    app.supervisor.shutdown().await;
+}

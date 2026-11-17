@@ -183,6 +183,27 @@ pub enum Call {
     /// `stale: <current hash>` with nothing written; the client merges and retries. Result: none.
     #[serde(rename = "file.write")]
     FileWrite { project: ProjectId, path: String, text: String, base: Option<String> },
+    /// Read a text file inside the project checkout, or inside `session`'s worktree when given. A read, not a
+    /// command (like `session.diff`): nothing is logged. `path` is relative; anything that resolves outside the
+    /// root (`..`, an absolute path, a symlink out) is refused, as are files over 1 MB or with NUL bytes.
+    /// Result: [`FileText`].
+    #[serde(rename = "file.read")]
+    FileRead {
+        project: ProjectId,
+        path: String,
+        #[serde(default)]
+        #[ts(optional)]
+        session: Option<SessionId>,
+    },
+    /// The Markdown files at the root of the project checkout (or `session`'s worktree) and in its `docs/`, for
+    /// the Docs list. A read. Result: [`FilePaths`].
+    #[serde(rename = "file.list")]
+    FileList {
+        project: ProjectId,
+        #[serde(default)]
+        #[ts(optional)]
+        session: Option<SessionId>,
+    },
     /// Directories inside `path` on the server (default: its user's home), for
     /// the add-project picker. Result: [`DirListing`].
     #[serde(rename = "fs.list")]
@@ -220,6 +241,22 @@ pub struct Imported {
     pub sessions: u32,
     /// Messages copied, across new and continued sessions.
     pub messages: u32,
+}
+
+/// Result of `file.read`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FileText {
+    pub text: String,
+    /// FNV-1a of `text` as 16 hex digits, like [`DocRow::hash`].
+    pub hash: String,
+}
+
+/// Result of `file.list`: project-relative paths, sorted.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FilePaths {
+    pub paths: Vec<String>,
 }
 
 /// Result of `fs.list`. Directories only, capped at 500 entries.
@@ -381,6 +418,8 @@ pub enum ViewName {
     Board,
     /// Rows: [`DocRow`], at most one. Scope (required): `<project>/<path>` of a mirrored `.atelier/` file.
     Doc,
+    /// Rows: [`DocEntry`], the project's Markdown documents under `.atelier/` outside `tickets/`. Scope: project id.
+    Docs,
 }
 
 impl ViewName {
@@ -392,6 +431,7 @@ impl ViewName {
             ViewName::Tickets => "tickets",
             ViewName::Board => "board",
             ViewName::Doc => "doc",
+            ViewName::Docs => "docs",
         }
     }
 }
@@ -547,6 +587,18 @@ pub struct DocRow {
     /// When, in unix milliseconds.
     #[ts(type = "number")]
     pub at: i64,
+}
+
+/// One document in the Docs list: a mirrored Markdown file, without its text.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DocEntry {
+    /// `<project>/<path>`.
+    pub key: String,
+    pub project: ProjectId,
+    pub path: String,
+    #[ts(type = "number")]
+    pub len: i64,
 }
 
 /// A project's board config (`.atelier/board.json`), effective: the file's contents once validated, or defaults.

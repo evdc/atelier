@@ -68,3 +68,14 @@ describe("document rendering", () => {
     expect(a.filter((k) => b.includes(k)).length).toBe(a.length - 1);
   });
 });
+
+describe("block headings", () => {
+  it("marks heading blocks with the id their element gets", () => {
+    const bs = lexBlocks("# One `x`\n\ntext\n\n### Two words\n");
+    expect(bs.map((b) => b.heading)).toEqual([
+      { depth: 1, text: "One x", id: "one-x" },
+      undefined,
+      { depth: 3, text: "Two words", id: "two-words" },
+    ]);
+  });
+});

@@ -24,3 +24,19 @@ describe("tickets route", () => {
     expect(parse("#/p/p/tickets/")).toEqual({ name: "tickets", project: "p" });
   });
 });
+
+describe("doc routes", () => {
+  it("round-trips a path, a session and an anchor", () => {
+    const r = { name: "doc", project: "p 1", path: "docs/my notes/a b.md" } as const;
+    expect(href(r)).toBe("#/p/p%201/doc/docs/my%20notes/a%20b.md");
+    expect(parse(href(r))).toEqual(r);
+    const s = { name: "doc", project: "p", path: "DESIGN.md", session: "s1", anchor: "log" } as const;
+    expect(href(s)).toBe("#/p/p/doc/DESIGN.md?session=s1&h=log");
+    expect(parse(href(s))).toEqual(s);
+  });
+  it("without a path it is the list", () => {
+    expect(href({ name: "docs", project: "p" })).toBe("#/p/p/doc");
+    expect(parse("#/p/p/doc")).toEqual({ name: "docs", project: "p" });
+    expect(parse("#/p/p/doc/")).toEqual({ name: "docs", project: "p" });
+  });
+});

@@ -247,3 +247,159 @@
     display: none;
   }
 }
+
+/* ── the documents screen ──────────────────────────────────────────────── */
+.dv {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dv-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+.dv-bar .back {
+  display: none;
+}
+.dv-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+.dv-list .dv-title {
+  font-family: var(--f-display);
+  font-size: 18px;
+}
+.dv-note {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.dv-cols {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.dv-scroll {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  position: relative; /* headings measure their offset from here */
+}
+.dv-page {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 18px 22px 80px;
+}
+.dv-plain {
+  font: 12.5px/1.5 var(--f-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.dv-toc {
+  flex: 0 0 230px;
+  overflow-y: auto;
+  border-left: 1px solid var(--line);
+  padding: 14px 8px 40px;
+  font-size: 12.5px;
+}
+.dv-toc ul,
+.dv-menu ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.dv-toc a,
+.dv-menu a {
+  display: block;
+  padding: 3px 4px;
+  color: var(--ink-3);
+  cursor: pointer;
+  text-decoration: none;
+  line-height: 1.35;
+}
+.dv-toc a:hover,
+.dv-menu a:hover {
+  color: var(--ink);
+}
+.dv-toc a.on,
+.dv-menu a.on {
+  color: var(--ink);
+  box-shadow: inset 2px 0 0 var(--gold);
+}
+.dv-menu {
+  display: none;
+  position: relative;
+}
+.dv-menu summary {
+  list-style: none;
+  cursor: pointer;
+}
+.dv-menu nav {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 5;
+  width: min(300px, 80vw);
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 6px;
+  background: var(--card);
+  border: 1px solid var(--ink);
+}
+.dv-filter {
+  margin-left: auto;
+  width: 200px;
+  font: inherit;
+  font-size: 13px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+}
+.dv-dir {
+  margin: 18px 0 4px;
+}
+.dv-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.dv-files li {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--line);
+}
+.dv-files a {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .dv-bar .back {
+    display: inline-flex;
+  }
+  .dv-toc {
+    display: none;
+  }
+  .dv-menu {
+    display: block;
+  }
+  .dv-page {
+    padding: 14px 14px 80px;
+  }
+  .dv-filter {
+    width: 110px;
+  }
+}

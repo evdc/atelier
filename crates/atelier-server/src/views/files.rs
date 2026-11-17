@@ -56,7 +56,10 @@ impl Projection for Files {
         }
         // The `doc` view reads the row from the event at this seq; no table of its own.
         let key = format!("{project}/{}", f.path);
-        out.push(Change::new(super::doc::VIEW, key.clone(), Some(key)));
+        out.push(Change::new(super::doc::VIEW, key.clone(), Some(key.clone())));
+        if super::doc::listed(&f.path) {
+            out.push(Change::new(super::doc::LIST, key, Some(project.to_owned())));
+        }
         Ok(())
     }
 }

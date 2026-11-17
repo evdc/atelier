@@ -3,10 +3,38 @@
 
 use anyhow::Result;
 use atelier_core::domain::FileChanged;
-use atelier_proto::DocRow;
+use atelier_proto::{DocEntry, DocRow};
 use rusqlite::{Connection, OptionalExtension};
 
 pub const VIEW: &str = "doc";
+pub const LIST: &str = "docs";
+
+/// Whether a mirrored path is a document for the Docs list: Markdown under `.atelier/`, not a ticket (tickets
+/// have their own board).
+pub fn listed(path: &str) -> bool {
+    path.starts_with(".atelier/") && path.ends_with(".md") && !path.starts_with(".atelier/tickets/")
+}
+
+pub fn list(c: &Connection, project: &str) -> Result<Vec<DocEntry>> {
+    let mut q = c.prepare_cached("SELECT path, len FROM files WHERE project = ?1 ORDER BY path")?;
+    let rows = q.query_map([project], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+    let mut out = Vec::new();
+    for r in rows {
+        let (path, len) = r?;
+        if listed(&path) {
+            out.push(DocEntry { key: format!("{project}/{path}"), project: project.into(), path, len });
+        }
+    }
+    Ok(out)
+}
+
+pub fn entry(c: &Connection, key: &str) -> Result<Option<DocEntry>> {
+    let Some((project, path)) = key.split_once('/').filter(|(_, p)| listed(p)) else { return Ok(None) };
+    let len = c
+        .query_row("SELECT len FROM files WHERE project = ?1 AND path = ?2", [project, path], |r| r.get(0))
+        .optional()?;
+    Ok(len.map(|len| DocEntry { key: key.to_owned(), project: project.into(), path: path.to_owned(), len }))
+}
 
 /// The row for `key` (`<project>/<path>`), or `None` if the log has no such file (→ the watch removes it).
 pub fn get(c: &Connection, key: &str) -> Result<Option<DocRow>> {

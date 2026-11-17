@@ -1,4 +1,4 @@
-import { createEffect, Match, onCleanup, Show, Switch, untrack } from "solid-js";
+import { createEffect, lazy, Match, onCleanup, Show, Switch, untrack } from "solid-js";
 import type { ProjectRow } from "../gen/ProjectRow";
 import type { SessionRow } from "../gen/SessionRow";
 import type { UsageRow } from "../gen/UsageRow";
@@ -17,6 +17,10 @@ import { TicketsView } from "./TicketsView";
 import { Footer } from "./Footer";
 import { Sidebar } from "./Sidebar";
 import { Tabs } from "./Tabs";
+
+// Loaded on first open: most visits are sessions and the board.
+const DocView = lazy(() => import("./DocView").then((m) => ({ default: m.DocView })));
+const DocsView = lazy(() => import("./DocView").then((m) => ({ default: m.DocsView })));
 
 export function App(props: { conn: Conn }) {
   const projects = createView<ProjectRow>(props.conn, "projects", null, byRecent);
@@ -54,6 +58,15 @@ export function App(props: { conn: Conn }) {
     return r.name === "tickets" ? r : null;
   };
 
+  const docRoute = () => {
+    const r = route();
+    return r.name === "doc" ? r : null;
+  };
+  const docsRoute = () => {
+    const r = route();
+    return r.name === "docs" ? r : null;
+  };
+
   return (
     <Ctx.Provider value={{ conn: props.conn, projects, sessions, usage }}>
       <div class="app" classList={{ "side-off": !sidebarOpen() }}>
@@ -72,6 +85,21 @@ export function App(props: { conn: Conn }) {
               {(r) => (
                 <Show when={r().project} keyed>
                   {(project) => <TicketsView project={project} ticket={r().ticket} />}
+                </Show>
+              )}
+            </Match>
+            <Match when={docRoute()}>
+              {(r) => (
+                // Keyed by what is open: a link to another document is a fresh view of it.
+                <Show when={`${r().project}\n${r().path}\n${r().session ?? ""}`} keyed>
+                  {(_open) => <DocView project={r().project} path={r().path} session={r().session} anchor={r().anchor} />}
+                </Show>
+              )}
+            </Match>
+            <Match when={docsRoute()}>
+              {(r) => (
+                <Show when={r().project} keyed>
+                  {(project) => <DocsView project={project} />}
                 </Show>
               )}
             </Match>

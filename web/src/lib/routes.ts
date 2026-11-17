@@ -9,6 +9,8 @@
 //   #/p/<project>/tickets      the project's ticket board
 //   #/p/<project>/tickets/<id> ... with that ticket's details open over it
 //   #/p/<project>/s/<session>  one session
+//   #/p/<project>/doc          the project's documents
+//   #/p/<project>/doc/<path…>  one file (`?session=` reads it from that session's worktree; `?h=` scrolls to a heading)
 
 export type Route =
   | { name: "projects" }
@@ -16,6 +18,8 @@ export type Route =
   | { name: "all" }
   | { name: "new" }
   | { name: "tickets"; project: string; ticket?: string }
+  | { name: "docs"; project: string }
+  | { name: "doc"; project: string; path: string; session?: string; anchor?: string }
   | { name: "sessions"; project: string; session?: string; creating?: boolean; at?: number };
 
 /** The phone's bottom bar. */
@@ -23,7 +27,8 @@ export type Tab = "waiting" | "projects" | "all";
 
 export function parse(hash: string): Route {
   const [path = "", query] = hash.split("?", 2);
-  const at = Number(new URLSearchParams(query ?? "").get("at"));
+  const q = new URLSearchParams(query ?? "");
+  const at = Number(q.get("at"));
   const parts = path.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
   if (parts[0] === "p" && parts[1]) {
     const project = parts[1];
@@ -33,6 +38,13 @@ export function parse(hash: string): Route {
         : { name: "sessions", project, session: parts[3] };
     }
     if (parts[2] === "tickets") return parts[3] ? { name: "tickets", project, ticket: parts[3] } : { name: "tickets", project };
+    if (parts[2] === "doc") {
+      if (parts.length < 4) return { name: "docs", project };
+      const r: Route = { name: "doc", project, path: parts.slice(3).join("/") };
+      if (q.get("session")) r.session = q.get("session")!;
+      if (q.get("h")) r.anchor = q.get("h")!;
+      return r;
+    }
     if (parts[2] === "new") return { name: "sessions", project, creating: true };
     return { name: "sessions", project };
   }
@@ -49,6 +61,14 @@ export function href(r: Route): string {
   if (r.name === "new") return "#/new";
   const p = `#/p/${encodeURIComponent(r.project)}`;
   if (r.name === "tickets") return r.ticket ? `${p}/tickets/${encodeURIComponent(r.ticket)}` : `${p}/tickets`;
+  if (r.name === "docs") return `${p}/doc`;
+  if (r.name === "doc") {
+    const q = new URLSearchParams();
+    if (r.session) q.set("session", r.session);
+    if (r.anchor) q.set("h", r.anchor);
+    const qs = q.toString();
+    return `${p}/doc/${r.path.split("/").map(encodeURIComponent).join("/")}${qs ? `?${qs}` : ""}`;
+  }
   if (r.session) return `${p}/s/${encodeURIComponent(r.session)}${r.at ? `?at=${r.at}` : ""}`;
   if (r.creating) return `${p}/new`;
   return p;

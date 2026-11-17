@@ -36,6 +36,56 @@ pub fn counts(rel: &str) -> bool {
     })
 }
 
+/// Most a `file.read` returns.
+pub const READ_MAX: u64 = 1024 * 1024;
+
+/// The text of `rel` inside `root`, for `file.read`. `rel` must be relative and, once symlinks are followed, still
+/// inside `root`: a link that points out of the checkout is refused rather than followed.
+pub async fn read_inside(root: &Path, rel: &str) -> Result<atelier_proto::FileText> {
+    use std::path::Component;
+    let r = Path::new(rel);
+    if rel.is_empty() || rel.contains('\0') || !r.components().all(|c| matches!(c, Component::Normal(_))) {
+        anyhow::bail!("{rel:?} isn't a path inside the project");
+    }
+    let outside = || anyhow::anyhow!("{rel} isn't inside the project");
+    let root = tokio::fs::canonicalize(root).await.context("the project directory is gone")?;
+    let full = tokio::fs::canonicalize(root.join(r)).await.map_err(|_| anyhow::anyhow!("no file {rel}"))?;
+    if !full.starts_with(&root) {
+        return Err(outside());
+    }
+    let meta = tokio::fs::metadata(&full).await?;
+    if !meta.is_file() {
+        anyhow::bail!("{rel} isn't a file");
+    }
+    if meta.len() > READ_MAX {
+        anyhow::bail!("{rel} is over {} KB", READ_MAX / 1024);
+    }
+    let bytes = tokio::fs::read(&full).await?;
+    if bytes.contains(&0) {
+        anyhow::bail!("{rel} isn't a text file");
+    }
+    let text = String::from_utf8(bytes).map_err(|_| anyhow::anyhow!("{rel} isn't UTF-8 text"))?;
+    Ok(atelier_proto::FileText { hash: format!("{:016x}", views::files::hash(&text)), text })
+}
+
+/// Markdown files at the root of `root` and in its `docs/`, as relative paths. Dot-files are skipped.
+pub async fn list_docs(root: &Path) -> Result<atelier_proto::FilePaths> {
+    let mut paths = Vec::new();
+    for dir in ["", "docs"] {
+        let Ok(mut rd) = tokio::fs::read_dir(root.join(dir)).await else { continue };
+        while let Some(e) = rd.next_entry().await? {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let md = name.len() > 3 && name.to_ascii_lowercase().ends_with(".md") && !name.starts_with('.');
+            // `metadata` follows links: a link to a file counts, and `file.read` still refuses it if it leaves the root.
+            if md && tokio::fs::metadata(e.path()).await.is_ok_and(|m| m.is_file()) {
+                paths.push(if dir.is_empty() { name } else { format!("{dir}/{name}") });
+            }
+        }
+    }
+    paths.sort();
+    Ok(atelier_proto::FilePaths { paths })
+}
+
 /// One mutex per project, so a watcher ingest and an RPC write of the same file can't both append.
 #[derive(Default)]
 pub struct Locks(Mutex<HashMap<ProjectId, Arc<tokio::sync::Mutex<()>>>>);

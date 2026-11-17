@@ -44,6 +44,7 @@ pub fn snapshot(c: &Connection, view: ViewName, scope: Option<&str>) -> Result<V
         ViewName::Tickets => to_values(tickets::list(c, scope)?),
         // A single file's row; without a scope there's no file to mean.
         ViewName::Doc => to_values(scope.map(|k| doc::get(c, k)).transpose()?.flatten().into_iter().collect()),
+        ViewName::Docs => to_values(doc::list(c, scope.unwrap_or_default())?),
         ViewName::Board => to_values(match scope {
             Some(project) => vec![board::get(c, project)?],
             None => board::list(c)?,
@@ -59,6 +60,7 @@ pub fn row(c: &Connection, view: ViewName, key: &str) -> Result<Option<Value>> {
         ViewName::Usage => usage::list(c)?.into_iter().find(|r| r.id == key).map(to_value),
         ViewName::Tickets => tickets::get(c, key)?.map(to_value),
         ViewName::Doc => doc::get(c, key)?.map(to_value),
+        ViewName::Docs => doc::entry(c, key)?.map(to_value),
         ViewName::Board => Some(to_value(board::get(c, key)?)),
     })
 }

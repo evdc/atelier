@@ -1,0 +1,35 @@
+import { describe, expect, it } from "vitest";
+import { byFolder, isLive, resolveLink } from "./docpath";
+
+describe("resolveLink", () => {
+  it("resolves against the document's directory", () => {
+    expect(resolveLink("docs/a.md", "b.md")).toEqual({ path: "docs/b.md" });
+    expect(resolveLink("docs/a.md", "./sub/b.md")).toEqual({ path: "docs/sub/b.md" });
+    expect(resolveLink("docs/a.md", "../DESIGN.md")).toEqual({ path: "DESIGN.md" });
+    expect(resolveLink("README.md", "docs/a.md")).toEqual({ path: "docs/a.md" });
+  });
+  it("keeps the anchor and decodes", () => {
+    expect(resolveLink(".atelier/n/a.md", "my%20b.md#the-log")).toEqual({ path: ".atelier/n/my b.md", anchor: "the-log" });
+    expect(resolveLink("a.md", "b.md#")).toEqual({ path: "b.md" });
+  });
+  it("takes a leading slash from the root, and refuses to leave it", () => {
+    expect(resolveLink("docs/a.md", "/DESIGN.md")).toEqual({ path: "DESIGN.md" });
+    expect(resolveLink("a.md", "../x.md")).toBeNull();
+    expect(resolveLink("docs/a.md", "../../x.md")).toBeNull();
+  });
+});
+
+describe("docs", () => {
+  it("knows what is live", () => {
+    expect(isLive(".atelier/notes/n.md")).toBe(true);
+    expect(isLive(".atelier/notes/n.md", "s1")).toBe(false);
+    expect(isLive("DESIGN.md")).toBe(false);
+  });
+  it("groups by folder, root first", () => {
+    expect(byFolder(["docs/b.md", "README.md", ".atelier/n/x.md", "docs/a.md"])).toEqual([
+      ["", ["README.md"]],
+      [".atelier/n", [".atelier/n/x.md"]],
+      ["docs", ["docs/a.md", "docs/b.md"]],
+    ]);
+  });
+});

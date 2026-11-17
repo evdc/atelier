@@ -63,8 +63,17 @@ export function renderMarkdown(src: string): string {
   return chat.parse(src) as string;
 }
 
+export interface Heading {
+  depth: number;
+  /** Plain enough to show in an outline. */
+  text: string;
+  /** The element id the heading gets, so `#id` links and the outline can find it. */
+  id: string;
+}
+
 /** A top-level block of a document. */
 export interface Block {
+  heading?: Heading;
   /** Identity across edits: the source, plus how many identical blocks came before it. */
   key: string;
   raw: string;
@@ -78,7 +87,12 @@ export function lexBlocks(src: string): Block[] {
     if (token.type === "space") continue;
     const n = seen.get(token.raw) ?? 0;
     seen.set(token.raw, n + 1);
-    out.push({ key: `${n}:${token.raw}`, raw: token.raw, token });
+    const b: Block = { key: `${n}:${token.raw}`, raw: token.raw, token };
+    if (token.type === "heading") {
+      const h = token as Tokens.Heading;
+      b.heading = { depth: h.depth, text: h.text.replace(/[`*_]/g, ""), id: slug(h.text) };
+    }
+    out.push(b);
   }
   return out;
 }

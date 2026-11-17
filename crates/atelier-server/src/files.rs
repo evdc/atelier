@@ -47,6 +47,13 @@ pub async fn read_inside(root: &Path, rel: &str) -> Result<atelier_proto::FileTe
     if rel.is_empty() || rel.contains('\0') || !r.components().all(|c| matches!(c, Component::Normal(_))) {
         anyhow::bail!("{rel:?} isn't a path inside the project");
     }
+    // `.env`, `.git/config` and the like aren't documents; only `.atelier` may lead with a dot.
+    if r.components().enumerate().any(|(i, c)| {
+        let n = c.as_os_str().to_string_lossy();
+        n.starts_with('.') && !(i == 0 && n == DIR)
+    }) {
+        anyhow::bail!("{rel} isn't a document");
+    }
     let outside = || anyhow::anyhow!("{rel} isn't inside the project");
     let root = tokio::fs::canonicalize(root).await.context("the project directory is gone")?;
     let full = tokio::fs::canonicalize(root.join(r)).await.map_err(|_| anyhow::anyhow!("no file {rel}"))?;

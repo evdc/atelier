@@ -1687,6 +1687,17 @@ async fn file_read_stays_inside_the_root() {
             "{bad}: {err}"
         );
     }
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    std::fs::write(repo.join(".env"), "KEY=1").unwrap();
+    std::fs::write(repo.join(".git/config"), "[core]").unwrap();
+    std::fs::create_dir_all(repo.join(".atelier/notes")).unwrap();
+    std::fs::write(repo.join(".atelier/notes/n.md"), "n").unwrap();
+    std::fs::write(repo.join(".atelier/.hidden"), "h").unwrap();
+    for bad in [".env", ".git/config", "docs/.x.md", ".atelier/.hidden", "./.env"] {
+        let err = rpc_err(&mut c, "file.read", read(bad)).await;
+        assert!(err.contains("isn't a document") || err.contains("isn't a path"), "{bad}: {err}");
+    }
+    assert_eq!(c.rpc("file.read", read(".atelier/notes/n.md")).await["text"], "n");
     let list = c.rpc("file.list", json!({"project": pid})).await;
     assert_eq!(list["paths"], json!(["big.md", "docs/a.md", "inside.md", "link.md"]));
     assert!(rpc_err(&mut c, "file.read", read("bin.dat")).await.contains("isn't a text file"));

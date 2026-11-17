@@ -19,11 +19,11 @@ const seen = new Map<string, { h?: string; off: number; top: number }>();
  *  snapshot from `file.read` that Refresh re-reads. */
 export function DocView(props: { project: string; path: string; session?: string; anchor?: string }) {
   const { conn } = useApp();
-  const live = isLive(props.path, props.session);
+  const wantsLive = isLive(props.path, props.session);
   const md = isMarkdown(props.path);
   const where = `${props.project}\n${props.path}\n${props.session ?? ""}`;
 
-  const mirrored = live ? createDoc(conn, props.project, props.path) : null;
+  const mirrored = wantsLive ? createDoc(conn, props.project, props.path) : null;
   const [snap, setSnap] = createSignal<DocRow>();
   const [err, setErr] = createSignal("");
   const [busy, setBusy] = createSignal(false);
@@ -53,9 +53,13 @@ export function DocView(props: { project: string; path: string; session?: string
       setBusy(false);
     }
   };
-  if (!live) void load();
+  // A mirrored file the log doesn't have (over the mirror's size cap, or not ingested yet) is read from disk.
+  const live = () => wantsLive && !(mirrored!.ready() && !mirrored!.row());
+  createEffect(() => {
+    if (!live() && !snap() && !busy() && !err()) void load();
+  });
 
-  const row = () => (mirrored ? mirrored.row() : snap());
+  const row = () => (live() ? mirrored!.row() : snap());
   const handle: DocHandle = mirrored?.handle ?? {
     project: props.project,
     path: props.path,
@@ -148,7 +152,7 @@ export function DocView(props: { project: string; path: string; session?: string
           ‹
         </button>
         <span class="mono dv-path">{props.path}</span>
-        <Show when={!live}>
+        <Show when={!live()}>
           <span class="faint dv-note">snapshot · read-only</span>
           <button class="btn quiet" disabled={busy()} onClick={() => void load()}>
             Refresh
@@ -169,7 +173,7 @@ export function DocView(props: { project: string; path: string; session?: string
                 {err()}
               </p>
             </Show>
-            <Show when={row()} fallback={<Missing live={live} ready={mirrored?.ready() ?? !busy()} err={!!err()} />}>
+            <Show when={row()} fallback={<Missing live={live()} ready={live() ? mirrored!.ready() : !busy()} err={!!err()} />}>
               <Show
                 when={md}
                 fallback={
@@ -180,7 +184,7 @@ export function DocView(props: { project: string; path: string; session?: string
                   row={row()!}
                   conn={conn}
                   handle={handle}
-                  readOnly={!live}
+                  readOnly={!live()}
                   onApi={(a) => (api = a)}
                   onOutline={setOutline}
                   onDoc={openDoc}

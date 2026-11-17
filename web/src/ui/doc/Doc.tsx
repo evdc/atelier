@@ -5,25 +5,12 @@ import { saveEdit, type DocHandle } from "../../lib/docwrite";
 import type { Conn } from "../../lib/conn";
 import { lexBlocks, renderBlock, type Block, type Heading } from "../mdrender";
 
-/** Past this many blocks, only those near the viewport are rendered; the rest are sized placeholders. */
-const LAZY_AFTER = 40;
-/** How far past the viewport (px) blocks are rendered ahead of the reader. */
-const AHEAD = 1500;
-/** Blocks with tick boxes are always rendered: a click finds its box's index among those in the page. */
-const TASKS = /^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]/m;
-
-/** Roughly how tall a block will be, so the scrollbar is about right before it is rendered. */
-const guess = (b: Block) => Math.max(b.raw.split("\n").length * 20, Math.ceil(b.raw.length / 70) * 26);
-
-function scroller(el: HTMLElement): HTMLElement | null {
-  for (let p = el.parentElement; p; p = p.parentElement) {
-    if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return p;
-  }
-  return null;
-}
+/** The first blocks render at once; the rest in frames of at most this many milliseconds. */
+const FIRST = 30;
+const BUDGET_MS = 6;
 
 export interface DocApi {
-  /** Scrolls the heading with this id to the top, rendering it first if it is still a placeholder. */
+  /** Scrolls the heading with this id to the top, . */
   scrollTo(id: string): boolean;
 }
 
@@ -58,40 +45,34 @@ export function Doc(props: {
   let root!: HTMLDivElement;
   const els = new Map<string, HTMLElement>();
   let seq = 0;
-  const waiting = new Map<HTMLElement, Block>();
-  let io: IntersectionObserver | undefined;
-  onCleanup(() => io?.disconnect());
   const fill = (el: HTMLElement, b: Block) => {
     el.innerHTML = renderBlock(b);
-    el.style.minHeight = "";
     // The reader's view of a file they can't write.
     if (props.readOnly) el.querySelectorAll("input").forEach((i) => (i.disabled = true));
   };
-  const reveal = (el: HTMLElement) => {
-    const b = waiting.get(el);
-    if (!b) return;
-    waiting.delete(el);
-    io?.unobserve(el);
-    const sc = scroller(root);
-    // A block above the reader changing height would push what they're reading; browsers without scroll
-    // anchoring (WebKit) need telling.
-    const above = !!sc && el.getBoundingClientRect().bottom <= sc.getBoundingClientRect().top;
-    const was = el.offsetHeight;
-    fill(el, b);
-    if (above) sc.scrollTop += el.offsetHeight - was;
+  // Blocks past the first screenful are filled a few milliseconds' worth per frame, so opening a long file never
+  // holds the main thread. They exist (empty, in order) from the start; a block is only ticked once filled, and
+  // filling goes top to bottom, so a box's index among the filled ones is its index in the file.
+  const todo: [HTMLElement, Block][] = [];
+  let raf = 0;
+  onCleanup(() => cancelAnimationFrame(raf));
+  const drain = (until: (el: HTMLElement) => boolean) => {
+    while (todo.length) {
+      const [el, b] = todo.shift()!;
+      if (el.isConnected) fill(el, b);
+      if (until(el)) break;
+    }
   };
-  const observe = (el: HTMLElement) => {
-    io ??= new IntersectionObserver(
-      (entries) => entries.forEach((e) => e.isIntersecting && reveal(e.target as HTMLElement)),
-      { root: scroller(root), rootMargin: `${AHEAD}px 0px` },
-    );
-    io.observe(el);
+  const step = () => {
+    const t0 = performance.now();
+    drain(() => performance.now() - t0 > BUDGET_MS);
+    raf = todo.length ? requestAnimationFrame(step) : 0;
   };
   const api: DocApi = {
     scrollTo(id) {
       const el = root.querySelector<HTMLElement>(`.blk[data-h="${CSS.escape(id)}"]`);
       if (!el) return false;
-      reveal(el);
+      drain((x) => x === el || !todo.length);
       el.scrollIntoView({ block: "start" });
       return true;
     },
@@ -101,7 +82,6 @@ export function Doc(props: {
     const { text, actor, seq: at } = props.row;
     const blocks = lexBlocks(split(text).body);
     props.onOutline?.(blocks.flatMap((b) => (b.heading ? [b.heading] : [])));
-    const windowed = blocks.length > LAZY_AFTER;
     const fresh = at !== seq && seq !== 0 && actor !== "user";
     seq = at;
     const next = new Map<string, HTMLElement>();
@@ -111,24 +91,18 @@ export function Doc(props: {
         el = document.createElement("div");
         el.className = "blk";
         if (b.heading) el.dataset.h = b.heading.id;
-        if (windowed && !TASKS.test(b.raw)) {
-          el.style.minHeight = `${guess(b)}px`;
-          waiting.set(el, b);
-          observe(el);
-        } else fill(el, b);
+        if (i < FIRST) fill(el, b);
+        else todo.push([el, b]);
         // The reader's own tick already shows; a flash is for what happened behind their back.
         if (fresh) el.classList.add("flash");
       }
       next.set(b.key, el);
       if (root.children[i] !== el) root.insertBefore(el, root.children[i] ?? null);
     });
-    for (const [k, el] of els) {
-      if (next.has(k)) continue;
-      if (waiting.delete(el)) io?.unobserve(el);
-      el.remove();
-    }
+    for (const [k, el] of els) if (!next.has(k)) el.remove();
     els.clear();
     next.forEach((el, k) => els.set(k, el));
+    if (todo.length && !raf) raf = requestAnimationFrame(step);
   });
 
   const onClick = (e: MouseEvent) => {

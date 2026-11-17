@@ -403,3 +403,9 @@
     width: 110px;
   }
 }
+
+/* Off-screen blocks skip layout and paint; `auto` remembers a block's real height once it has been seen. */
+.doc .blk {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 3em;
+}

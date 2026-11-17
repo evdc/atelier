@@ -78,7 +78,11 @@ export function Doc(props: {
     },
   };
   props.onApi?.(api);
+  // Only the first render defers: a later update (an agent's edit) fills its blocks at once, after finishing any
+  // deferred ones, so the filled blocks stay a prefix of the file and a changed block never shows blank.
+  let first = true;
   createEffect(() => {
+    drain(() => false);
     const { text, actor, seq: at } = props.row;
     const blocks = lexBlocks(split(text).body);
     props.onOutline?.(blocks.flatMap((b) => (b.heading ? [b.heading] : [])));
@@ -91,7 +95,7 @@ export function Doc(props: {
         el = document.createElement("div");
         el.className = "blk";
         if (b.heading) el.dataset.h = b.heading.id;
-        if (i < FIRST) fill(el, b);
+        if (!first || i < FIRST) fill(el, b);
         else todo.push([el, b]);
         // The reader's own tick already shows; a flash is for what happened behind their back.
         if (fresh) el.classList.add("flash");
@@ -102,6 +106,7 @@ export function Doc(props: {
     for (const [k, el] of els) if (!next.has(k)) el.remove();
     els.clear();
     next.forEach((el, k) => els.set(k, el));
+    first = false;
     if (todo.length && !raf) raf = requestAnimationFrame(step);
   });
 

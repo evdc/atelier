@@ -21,7 +21,7 @@ use crate::{App, views};
 /// The directory of authored files, relative to a project root.
 pub const DIR: &str = ".atelier";
 /// Bigger files are not mirrored: their text would ride in every event.
-const MAX_LEN: u64 = 256 * 1024;
+pub const MAX_LEN: u64 = 256 * 1024;
 /// Editors write a file as several syscalls; wait for the burst to end.
 const DEBOUNCE: Duration = Duration::from_millis(100);
 

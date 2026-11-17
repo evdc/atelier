@@ -1572,3 +1572,77 @@ async fn board_update_writes_the_file_and_refuses_problems() {
     assert_eq!(on_disk["columns"][0]["collapsed"], true);
     app.supervisor.shutdown().await;
 }
+
+#[tokio::test]
+async fn doc_view_and_file_write_compare_and_swap() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    std::fs::create_dir_all(repo.join(".atelier/tickets")).unwrap();
+    let ticket = repo.join(".atelier/tickets/AT-1.md");
+    let v1 = "---\nid: AT-1\nstatus: open\n---\n- [ ] a\n";
+    std::fs::write(&ticket, v1).unwrap();
+
+    let (app, addr) = boot(tmp.path(), Duration::from_secs(600)).await;
+    let mut c = Client::connect(addr, "secret").await;
+    let project = c.rpc("project.add", json!({"path": repo.to_str().unwrap()})).await["id"].clone();
+    let pid = project.as_str().unwrap().to_owned();
+    let path = ".atelier/tickets/AT-1.md";
+    let key = format!("{pid}/{path}");
+
+    // Rows arrive as the snapshot's or a patch's; find the doc row with this text in either.
+    let has = |m: &Value, text: &str| {
+        m["watch"] == 2
+            && ["rows", "upsert"]
+                .iter()
+                .any(|k| m[k].as_array().is_some_and(|rs| rs.iter().any(|r| r["text"] == text)))
+    };
+    let row_of = |m: &Value| {
+        m["rows"].as_array().or(m["upsert"].as_array()).unwrap().iter().find(|r| r["key"] == key).unwrap().clone()
+    };
+    c.send(json!({"t": "watch", "id": 2, "view": "doc", "scope": key})).await;
+    let r1 = row_of(&c.until(|m| has(m, v1)).await);
+    assert_eq!(r1["hash"].as_str().unwrap().len(), 16);
+    assert_eq!((r1["path"].as_str(), r1["actor"].as_str()), (Some(path), Some("atelier")));
+
+    // The right base writes, as the caller, and the patch carries the new text and hash.
+    let v2 = v1.replace("- [ ]", "- [x]");
+    let w = |text: &str, base: Value| json!({"project": pid, "path": path, "text": text, "base": base});
+    assert_eq!(c.rpc("file.write", w(&v2, r1["hash"].clone())).await, Value::Null);
+    assert_eq!(std::fs::read_to_string(&ticket).unwrap(), v2);
+    let r2 = row_of(&c.until(|m| has(m, &v2)).await);
+    assert_ne!(r2["hash"], r1["hash"]);
+    assert_eq!(r2["actor"], "user");
+
+    // A stale base is refused with the current hash, and nothing is written.
+    let err = rpc_err(&mut c, "file.write", w("nope", r1["hash"].clone())).await;
+    assert_eq!(err, format!("stale: {}", r2["hash"].as_str().unwrap()), "{err}");
+    assert_eq!(std::fs::read_to_string(&ticket).unwrap(), v2);
+
+    // An edit on disk the watcher hasn't ingested yet still counts: the check reads the disk.
+    let v3 = format!("{v2}- [ ] b\n");
+    std::fs::write(&ticket, &v3).unwrap();
+    let err = rpc_err(&mut c, "file.write", w("nope", r2["hash"].clone())).await;
+    assert!(err.starts_with("stale: "), "{err}");
+    // ...and it reaches the watch.
+    c.until(|m| has(m, &v3)).await;
+
+    // `base: null` creates, and refuses an existing file.
+    let err = rpc_err(&mut c, "file.write", w("x", Value::Null)).await;
+    assert!(err.contains("already exists"), "{err}");
+    let new = json!({"project": pid, "path": ".atelier/notes/n.md", "text": "hi", "base": null});
+    assert_eq!(c.rpc("file.write", new).await, Value::Null);
+    assert_eq!(std::fs::read_to_string(repo.join(".atelier/notes/n.md")).unwrap(), "hi");
+
+    // Only mirrored paths under `.atelier/`.
+    for bad in ["README.md", ".atelier/../x.md", ".atelier/.hidden", ".atelier/a.tmp"] {
+        let p = json!({"project": pid, "path": bad, "text": "x", "base": null});
+        let err = rpc_err(&mut c, "file.write", p).await;
+        assert!(err.contains("isn't a file Atelier keeps") || err.contains("not under"), "{bad}: {err}");
+        assert!(!repo.join(bad).exists(), "{bad}");
+    }
+
+    // A deleted file leaves the view.
+    std::fs::remove_file(&ticket).unwrap();
+    c.until(|m| m["watch"] == 2 && m["remove"].as_array().is_some_and(|r| r.iter().any(|k| *k == key))).await;
+    app.supervisor.shutdown().await;
+}

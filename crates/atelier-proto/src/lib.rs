@@ -178,6 +178,16 @@ pub enum Call {
     /// Result: none.
     #[serde(rename = "board.update")]
     BoardUpdate { project: ProjectId, config: BoardConfig },
+    /// Write a mirrored file under `.atelier/` if it still reads `base` on disk: `base` is the `hash` of a
+    /// [`DocRow`], or null to create (refused if the file exists). A mismatch is refused as
+    /// `stale: <current hash>` with nothing written; the client merges and retries. Result: none.
+    #[serde(rename = "file.write")]
+    FileWrite {
+        project: ProjectId,
+        path: String,
+        text: String,
+        base: Option<String>,
+    },
     /// Directories inside `path` on the server (default: its user's home), for
     /// the add-project picker. Result: [`DirListing`].
     #[serde(rename = "fs.list")]
@@ -374,6 +384,8 @@ pub enum ViewName {
     Tickets,
     /// Rows: [`BoardRow`], one per project (defaults if it has no `board.json`). Scope: project id.
     Board,
+    /// Rows: [`DocRow`], at most one. Scope (required): `<project>/<path>` of a mirrored `.atelier/` file.
+    Doc,
 }
 
 impl ViewName {
@@ -384,6 +396,7 @@ impl ViewName {
             ViewName::Usage => "usage",
             ViewName::Tickets => "tickets",
             ViewName::Board => "board",
+            ViewName::Doc => "doc",
         }
     }
 }
@@ -517,6 +530,28 @@ pub struct LimitWindow {
     /// Unix milliseconds when the window resets, when reported.
     #[ts(type = "number | null")]
     pub resets_at: Option<i64>,
+}
+
+/// One mirrored file's current text. Rows: at most one per watch.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DocRow {
+    /// `<project>/<path>`.
+    pub key: String,
+    pub project: ProjectId,
+    /// Relative to the project root, e.g. `.atelier/tickets/AT-036.md`.
+    pub path: String,
+    pub text: String,
+    /// FNV-1a of `text` as 16 hex digits (a u64 doesn't fit a JS number): the `base` of the next `file.write`.
+    pub hash: String,
+    /// The `file.changed` event this text is from.
+    #[ts(type = "number")]
+    pub seq: i64,
+    /// Who made that change: `user`, `atelier`, or `agent:<session id>`.
+    pub actor: String,
+    /// When, in unix milliseconds.
+    #[ts(type = "number")]
+    pub at: i64,
 }
 
 /// A project's board config (`.atelier/board.json`), effective: the file's contents once validated, or defaults.

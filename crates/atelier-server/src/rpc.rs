@@ -279,6 +279,10 @@ pub async fn handle(app: &App, actor: Actor, cause: Option<Seq>, call: Call) -> 
             ticket_update(app, &actor, &project, &ticket, &status, expect.as_deref()).await?;
             Ok(Value::Null)
         }
+        Call::FileWrite { project, path, text, base } => {
+            file_write(app, &actor, &project, &path, text, base.as_deref()).await?;
+            Ok(Value::Null)
+        }
         Call::BoardUpdate { project, config } => {
             board_update(app, &actor, &project, &config).await?;
             Ok(Value::Null)
@@ -313,6 +317,40 @@ async fn ticket_update(
             bail!("{stem} is now *{current}* (changed elsewhere)");
         }
         views::tickets::set_status(text, status).map_err(anyhow::Error::msg)
+    })
+    .await?;
+    Ok(())
+}
+
+/// Writes `path` (a mirrored file under `.atelier/`) if the disk still has the text hashing to `base`. Checking
+/// the disk rather than the log catches an edit the watcher hasn't ingested yet.
+async fn file_write(
+    app: &App,
+    actor: &Actor,
+    project: &ProjectId,
+    path: &str,
+    text: String,
+    base: Option<&str>,
+) -> Result<()> {
+    if !files::counts(path) || !path.starts_with(".atelier/") {
+        bail!("{path} isn't a file Atelier keeps");
+    }
+    if text.len() as u64 > files::MAX_LEN {
+        bail!("{path} would be over {} KB", files::MAX_LEN / 1024);
+    }
+    files::rewrite(app, project, path, actor.clone(), |current| {
+        match (current, base) {
+            (None, None) => {}
+            (Some(_), None) => bail!("{path} already exists"),
+            (None, Some(_)) => bail!("stale: gone"),
+            (Some(cur), Some(b)) => {
+                let now = format!("{:016x}", views::files::hash(cur));
+                if now != b {
+                    bail!("stale: {now}");
+                }
+            }
+        }
+        Ok(text)
     })
     .await?;
     Ok(())

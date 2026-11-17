@@ -38,7 +38,7 @@ impl Projection for Files {
     fn reset(&self, db: &Connection) -> rusqlite::Result<()> {
         db.execute_batch("DROP TABLE IF EXISTS files;")
     }
-    fn apply(&mut self, db: &Connection, ev: &Event, _out: &mut Vec<Change>) -> Result<()> {
+    fn apply(&mut self, db: &Connection, ev: &Event, out: &mut Vec<Change>) -> Result<()> {
         let Some(f) = parse::<FileChanged>(ev) else { return Ok(()) };
         let Some(project) = ev.stream.strip_prefix("p/").filter(|p| !p.contains('/')) else { return Ok(()) };
         match f.text {
@@ -54,6 +54,9 @@ impl Projection for Files {
                 db.execute("DELETE FROM files WHERE project = ?1 AND path = ?2", params![project, f.path])?;
             }
         }
+        // The `doc` view reads the row from the event at this seq; no table of its own.
+        let key = format!("{project}/{}", f.path);
+        out.push(Change::new(super::doc::VIEW, key.clone(), Some(key)));
         Ok(())
     }
 }

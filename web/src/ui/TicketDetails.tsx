@@ -25,7 +25,9 @@ export function TicketDetails(props: {
   const doc = createDoc(conn, props.project, path);
 
   let sheet: HTMLElement | undefined;
-  const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && props.onClose();
+  // Escape belongs to whatever is open on top of the board first (the move menu, the column editor).
+  const onKey = (e: KeyboardEvent) =>
+    e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".bd-menu, .be") && props.onClose();
   addEventListener("keydown", onKey);
   onCleanup(() => removeEventListener("keydown", onKey));
 

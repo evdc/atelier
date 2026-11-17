@@ -71,6 +71,13 @@ describe("saveEdit", () => {
     await expect(saveEdit(f.conn as never, f.doc, (t) => t.replace("a", "A"))).rejects.toThrow(/keeps changing/);
     expect(f.calls.length).toBe(3);
   });
+  it("treats a deleted file as final", async () => {
+    const f = fake("a\n");
+    f.conn.call = async () => {
+      throw new Error("stale: gone");
+    };
+    await expect(saveEdit(f.conn as never, f.doc, () => "b\n")).rejects.toThrow("The file was deleted");
+  });
   it("passes other errors through", async () => {
     const f = fake("a\n");
     f.conn.call = async () => {

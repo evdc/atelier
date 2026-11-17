@@ -46,7 +46,8 @@ export function setField(text: string, key: string, value: string | string[]): s
   return bom + lines.join("");
 }
 
-const TASK = /^(\s*)- \[([ xX])\]/;
+/** A task item's line: any list marker marked renders tasks for (`-`, `*`, `+`, `1.`, `1)`). */
+const TASK = /^(\s*(?:[-*+]|\d+[.)]))[ \t]+\[([ xX])\]/;
 
 /** Line indices of the task items in the body, outside code fences, in document order. */
 function taskLines(lines: string[]): number[] {
@@ -71,7 +72,7 @@ export function toggleCheck(text: string, index: number, expect: string): string
   const lines = splitLines(bom ? text.slice(1) : text);
   const at = taskLines(lines)[index];
   if (at === undefined || itemText(lines[at]!) !== expect.trim()) return null;
-  lines[at] = lines[at]!.replace(TASK, (_, indent: string, m: string) => `${indent}- [${m === " " ? "x" : " "}]`);
+  lines[at] = lines[at]!.replace(TASK, (_, lead: string, m: string) => `${lead} [${m === " " ? "x" : " "}]`);
   return bom + lines.join("");
 }
 

@@ -8,6 +8,8 @@ export interface Range {
 }
 export type Merged = { text: string } | { conflicts: Range[] };
 
+const MAX_CELLS = 1_000_000;
+
 /** A side's change: base lines `[from, to)` become `lines`. */
 interface Hunk {
   from: number;
@@ -28,6 +30,9 @@ function diff(a: string[], b: string[]): Hunk[] {
   const n = ea - lo;
   const m = eb - lo;
   if (!n || !m) return n || m ? [{ from: lo, to: ea, lines: b.slice(lo, eb) }] : [];
+  // The table is n·m cells. Past a cap, call the whole middle one change: coarser (it conflicts if both sides touched
+  // it) but never wrong, and it can't stall the page. A Myers diff would lift the cap.
+  if ((n + 1) * (m + 1) > MAX_CELLS) return [{ from: lo, to: ea, lines: b.slice(lo, eb) }];
   // len[i][j]: LCS length of a[lo+i..ea) and b[lo+j..eb).
   const w = m + 1;
   const len = new Uint32Array((n + 1) * w);

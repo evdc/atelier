@@ -26,11 +26,15 @@ export function TicketHeader(props: {
   let timer = 0;
   onCleanup(() => clearTimeout(timer));
   const save = (key: string, value: string | string[]) =>
-    saveEdit(props.conn, props.handle, (text) => setField(text, key, value)).catch((e: unknown) => {
-      setFail(e instanceof Error ? e.message : String(e));
-      clearTimeout(timer);
-      timer = window.setTimeout(() => setFail(""), 6000);
-    });
+    saveEdit(props.conn, props.handle, (text) => setField(text, key, value)).then(
+      () => true,
+      (e: unknown) => {
+        setFail(e instanceof Error ? e.message : String(e));
+        clearTimeout(timer);
+        timer = window.setTimeout(() => setFail(""), 6000);
+        return false;
+      },
+    );
 
   // An input that saves on Enter and snaps back to the row's value on Escape or when the save is refused.
   const Text = (p: { value: string; label: string; key: string; class: string }) => (
@@ -44,7 +48,8 @@ export function TicketHeader(props: {
         const el = e.currentTarget;
         if (e.key === "Enter" && el.value.trim() !== p.value) {
           e.preventDefault();
-          void save(p.key, el.value.trim()).then(() => (el.value = p.value));
+          // Only a refused save snaps back; on success the row's patch sets the new value.
+          void save(p.key, el.value.trim()).then((ok) => ok || (el.value = p.value));
           el.blur();
         } else if (e.key === "Escape" && !e.defaultPrevented) {
           el.value = p.value;
@@ -86,7 +91,7 @@ export function TicketHeader(props: {
           value={t().status}
           onChange={(e) => {
             const el = e.currentTarget;
-            void save("status", el.value).then(() => (el.value = t().status));
+            void save("status", el.value).then((ok) => ok || (el.value = t().status));
           }}
         >
           <For each={statuses()}>{(s) => <option value={s} selected={s === t().status}>{s}</option>}</For>

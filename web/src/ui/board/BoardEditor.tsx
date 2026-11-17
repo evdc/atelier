@@ -52,7 +52,11 @@ export function BoardEditor(props: {
   return (
     <>
       <div class="be-back" onClick={props.onClose} />
-      <aside class="be" role="dialog" aria-label="Edit columns" onKeyDown={(e) => e.key === "Escape" && props.onClose()}>
+      <aside class="be" role="dialog" aria-label="Edit columns" onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          e.preventDefault();
+          props.onClose();
+        }}>
         <header>
           <h3>Edit columns</h3>
           <button class="btn quiet" onClick={props.onClose}>

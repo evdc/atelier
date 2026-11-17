@@ -37,6 +37,7 @@ export async function saveEdit(
       await conn.call("file.write", { project: doc.project, path: doc.path, text, base: base.hash });
       return;
     } catch (e) {
+      if (e instanceof Error && e.message === "stale: gone") throw new Error("The file was deleted");
       if (!isStale(e) || tries + 1 >= MAX_TRIES) throw isStale(e) ? new Error("The file keeps changing; try again") : e;
     }
     const theirs = await doc.changed(base.hash);

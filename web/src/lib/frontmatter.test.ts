@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { lexBlocks, renderBlock } from "../ui/mdrender";
 import { setField, split, toggleCheck } from "./frontmatter";
 
 const dir = new URL("../../../.atelier/tickets/", import.meta.url);
@@ -82,6 +83,41 @@ describe("toggleCheck", () => {
       }
       expect(n, name).toBeGreaterThanOrEqual(total - 3);
     }
+  });
+});
+
+describe("toggleCheck through the renderer", () => {
+  const src = [
+    "---\nid: A\n---\n# T\n",
+    "* [ ] star item",
+    "+ [x] plus item",
+    "- [ ] same",
+    "- [ ] same",
+    "  - [ ] nested",
+    "",
+    "1. [ ] first",
+    "2) [x] second",
+    "",
+    "```",
+    "- [ ] fenced",
+    "```",
+    "- [ ] last",
+    "",
+  ].join("\n");
+  it("flips exactly the line of each rendered item", () => {
+    const html = lexBlocks(split(src).body).map(renderBlock).join("");
+    const un = (s: string) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    const items = [...html.matchAll(/<li data-t="([^"]*)"/g)].map((m) => un(m[1]!));
+    expect(items).toEqual(["star item", "plus item", "same", "same", "nested", "first", "second", "last"]);
+    const lines = src.split("\n");
+    const want = [1, 2, 3, 4, 5, 7, 8, 13].map((n) => n + 4);
+    items.forEach((t, i) => {
+      const next = toggleCheck(src, i, t);
+      expect(next, `item ${i}`).not.toBeNull();
+      const out = next!.split("\n");
+      const changed = out.map((l, k) => (l !== lines[k] ? k : -1)).filter((k) => k >= 0);
+      expect(changed, `item ${i}`).toEqual([want[i]]);
+    });
   });
 });
 

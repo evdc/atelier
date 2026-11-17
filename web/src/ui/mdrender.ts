@@ -57,7 +57,7 @@ function make(doc: boolean) {
 }
 
 const chat = make(false);
-const document = make(true);
+const docMd = make(true);
 
 export function renderMarkdown(src: string): string {
   return chat.parse(src) as string;
@@ -74,7 +74,7 @@ export interface Block {
 export function lexBlocks(src: string): Block[] {
   const seen = new Map<string, number>();
   const out: Block[] = [];
-  for (const token of document.lexer(src)) {
+  for (const token of docMd.lexer(src)) {
     if (token.type === "space") continue;
     const n = seen.get(token.raw) ?? 0;
     seen.set(token.raw, n + 1);
@@ -84,5 +84,5 @@ export function lexBlocks(src: string): Block[] {
 }
 
 export function renderBlock(b: Block): string {
-  return document.parser([b.token]);
+  return docMd.parser([b.token]);
 }

@@ -47,3 +47,22 @@ describe("merge3", () => {
     expect(merge3("", "x\n", "y\n")).toHaveProperty("conflicts");
   });
 });
+
+describe("merge3 on big inputs", () => {
+  const doc = (n: number) => Array.from({ length: n }, (_, i) => `line ${i}\n`);
+  it("returns quickly when both ends are rewritten", () => {
+    const base = doc(3000);
+    const mine = base.slice();
+    mine[1500] = "mine\n";
+    const theirs = base.slice();
+    theirs[1] = "theirs\n";
+    theirs[2990] = "theirs\n";
+    const t0 = performance.now();
+    const r = merge3(base.join(""), mine.join(""), theirs.join(""));
+    expect(performance.now() - t0).toBeLessThan(500);
+    // Coarser than ideal (their two edits are one capped region, which mine falls inside), but never a wrong merge.
+    expect(r).toHaveProperty("conflicts");
+    // A one-sided big change still merges.
+    expect(merge3(base.join(""), mine.join(""), base.join(""))).toEqual({ text: mine.join("") });
+  });
+});

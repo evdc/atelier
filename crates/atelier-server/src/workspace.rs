@@ -14,7 +14,12 @@ use tokio::process::Command;
 const POOL_CAP: usize = 3;
 
 /// Gitignored directories worth carrying into a new worktree: rebuilding them is what makes a fresh checkout slow.
-const SEED_DIRS: &[&str] = &["target", "node_modules", ".venv"];
+const SEED_DIRS: &[&str] =
+    &["target", "node_modules", ".venv", ".next", ".nuxt", ".svelte-kit", ".turbo", ".gradle", "Pods"];
+
+/// A free worktree untouched for this long is deleted, even under [`POOL_CAP`]: its warm `target/` has drifted
+/// from the project's by then, and it's the disk that's scarce.
+pub const POOL_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(3 * 24 * 3600);
 
 /// Serializes claiming and releasing pool entries, so two sessions never get the same directory.
 static POOL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -179,6 +184,44 @@ async fn free_worktrees(repo: &Path, pool_dir: &Path, in_use: &[String]) -> Resu
     }
     free.sort_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
     Ok(free)
+}
+
+/// Disk GC for one project's pool directory: deletes free worktrees idle longer than `max_age`, and directories
+/// that git doesn't know as worktrees (left by a crashed claim or a hand-deleted `.git` entry) and no session
+/// uses. Returns what it removed. Never touches a worktree on a branch, so nothing a session could still want.
+pub async fn sweep_pool(
+    repo: &Path,
+    pool_dir: &Path,
+    in_use: &[String],
+    max_age: std::time::Duration,
+) -> Result<Vec<PathBuf>> {
+    let _guard = POOL.lock().await;
+    let _ = git(repo, &["worktree", "prune"]).await;
+    let mut removed = Vec::new();
+    let now = std::time::SystemTime::now();
+    for free in free_worktrees(repo, pool_dir, in_use).await? {
+        let idle = std::fs::metadata(&free).and_then(|m| m.modified()).ok().and_then(|m| now.duration_since(m).ok());
+        if idle.is_some_and(|i| i > max_age)
+            && git(repo, &["worktree", "remove", "--force", &free.to_string_lossy()]).await.is_ok()
+        {
+            removed.push(free);
+        }
+    }
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_owned());
+    let known: Vec<PathBuf> = worktrees(repo).await.iter().map(|p| real(p)).collect();
+    let in_use: Vec<PathBuf> = in_use.iter().map(|u| real(Path::new(u))).collect();
+    let Ok(mut entries) = tokio::fs::read_dir(pool_dir).await else { return Ok(removed) };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let path = real(&entry.path());
+        // A symlink or file is not ours to delete; only real directories this pool made.
+        if !entry.file_type().await.is_ok_and(|t| t.is_dir()) || known.contains(&path) || in_use.contains(&path) {
+            continue;
+        }
+        if tokio::fs::remove_dir_all(&path).await.is_ok() {
+            removed.push(path);
+        }
+    }
+    Ok(removed)
 }
 
 /// Copy-on-write clone of the project's dependency and build directories into a new worktree, so the agent
@@ -703,6 +746,35 @@ mod tests {
         if cfg!(target_os = "macos") {
             assert!(Path::new(&child.path).join("target/owner-only").exists());
         }
+    }
+
+    #[tokio::test]
+    async fn sweep_removes_stale_pool_entries_and_orphans_but_not_live_worktrees() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = repo_with_history(tmp.path()).await;
+        let repo = Path::new(&project.path);
+        let wt = tmp.path().join("worktrees");
+        let pool = wt.join(project.id.as_str());
+        let live =
+            prepare(&wt, &project, &SessionId::generate(), "live", WorkspaceMode::Worktree, &[], None).await.unwrap();
+        let idle =
+            prepare(&wt, &project, &SessionId::generate(), "idle", WorkspaceMode::Worktree, &[], None).await.unwrap();
+        assert!(release(&project, &idle).await.unwrap());
+        let orphan = pool.join("orphan");
+        std::fs::create_dir_all(orphan.join("target")).unwrap();
+        let in_use = [live.path.clone()];
+
+        // Young enough: the pooled worktree stays, the orphan goes.
+        let gone = sweep_pool(repo, &pool, &in_use, std::time::Duration::from_secs(3600)).await.unwrap();
+        assert_eq!(gone.len(), 1);
+        assert!(!orphan.exists() && Path::new(&idle.path).exists());
+
+        // Too old: it goes, and git forgets it. The live worktree never does.
+        let gone = sweep_pool(repo, &pool, &in_use, std::time::Duration::ZERO).await.unwrap();
+        assert_eq!(gone.len(), 1);
+        assert!(!Path::new(&idle.path).exists());
+        assert!(Path::new(&live.path).exists());
+        assert!(!worktrees(repo).await.iter().any(|p| p.ends_with(Path::new(&idle.path).file_name().unwrap())));
     }
 
     #[tokio::test]

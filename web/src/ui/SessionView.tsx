@@ -4,6 +4,7 @@ import type { SessionRow } from "../gen/SessionRow";
 import { createTranscript } from "../agents/transcript";
 import { back, go, href } from "../lib/router";
 import { prefillNewSession, readersOf, reviewPrompt, reviewTitle, shortCommit } from "../lib/review";
+import { backgroundLabel, dotClass } from "../lib/status";
 import { tokens, usd } from "../lib/time";
 import { panelMode, setPanelMode, togglePanel } from "../lib/panel";
 import { ChangesList, createChanges, MergeButton, OpenInItems, totals } from "./Changes";
@@ -86,7 +87,7 @@ export function SessionView(props: { row: Accessor<SessionRow> }) {
         <button class="btn quiet back" aria-label="Back" onClick={back}>
           ‹
         </button>
-        <i class={`st ${s().status}`} title={s().status} />
+        <i class={`st ${dotClass(s())}`} title={[s().status, backgroundLabel(s())].filter(Boolean).join(" · ")} />
         <Show
           when={renaming()}
           fallback={
@@ -189,6 +190,7 @@ export function SessionView(props: { row: Accessor<SessionRow> }) {
         </span>
         </header>
       <div class="sh-meta">
+          <Show when={backgroundLabel(s())}>{(l) => <span class="bg">{l()} running</span>}</Show>
           <Show when={s().workspace.branch} fallback={<span>project directory</span>}>
             <span>
               worktree <code>{s().workspace.branch}</code>

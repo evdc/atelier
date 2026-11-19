@@ -27,7 +27,13 @@ interface CcMessage {
   parent_tool_use_id?: string | null;
   isMeta?: boolean;
   isCompactSummary?: boolean;
+  /** `task_notification`: the task's tool call, how it ended and CC's one-line summary. */
+  tool_use_id?: string;
+  status?: string;
+  summary?: string;
 }
+
+const TASK_ENDED: Record<string, string> = { completed: "finished", failed: "failed", stopped: "stopped" };
 
 // A slash command arrives as two `user` entries: `<command-name>` (what was typed), then the
 // `<local-command-stdout>` (or `-stderr`) it printed. Neither is something the person typed.
@@ -98,6 +104,15 @@ export const claude: Adapter = {
       }
     } else if (ev.kind === "cc.system" && m.subtype === "init") {
       if (m.model) t.model = m.model;
+    } else if (ev.kind === "cc.system" && m.subtype === "task_notification") {
+      // Foreground commands notify too, just before their result. A task whose call already has its result was
+      // running in the background, and its ending is what the agent wakes up to.
+      const call = t.items[t.tools[m.tool_use_id ?? ""] ?? -1];
+      if (call?.k === "tool" && call.result) {
+        const how = TASK_ENDED[m.status ?? ""] ?? m.status ?? "ended";
+        const text = `Background task ${how}${m.summary ? `: ${m.summary}` : ""}`;
+        t.items.push({ k: "note", id: `e${ev.seq}`, ts: ev.ts, text, tone: m.status === "failed" ? "warn" : "quiet" });
+      }
     }
     // Other cc.system (hooks…) and cc.rate_limit_event: not part of the transcript.
   },

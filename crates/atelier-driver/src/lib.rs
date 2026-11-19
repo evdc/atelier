@@ -16,7 +16,7 @@ use std::path::PathBuf;
 
 use atelier_core::SessionId;
 use atelier_core::domain::{
-    AgentBackground, AgentKind, PermissionDecision, PermissionRequested, ProcessExited, TurnEnded,
+    AgentBackground, AgentKind, PermissionDecision, PermissionRequested, ProcessExited, TurnEnded, TurnStarted,
 };
 use serde_json::value::RawValue;
 use tokio::sync::mpsc;
@@ -106,6 +106,8 @@ pub enum DriverEvent {
     Bound {
         native_id: String,
     },
+    /// The agent began a turn, whether or not a message asked for one.
+    TurnStarted(TurnStarted),
     TurnEnded(TurnEnded),
     /// The set of running background tasks changed (follows the `Raw` event it was read from).
     Background(AgentBackground),

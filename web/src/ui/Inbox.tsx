@@ -4,6 +4,7 @@ import { createSignal, For, Show, type JSX } from "solid-js";
 import type { SessionRow } from "../gen/SessionRow";
 import { waitingList } from "../lib/phone";
 import { href } from "../lib/router";
+import { isActive } from "../lib/status";
 import { NewSession } from "./NewSession";
 import { useApp } from "./context";
 import { SessionRowLink } from "./SessionRowLink";
@@ -32,7 +33,6 @@ export function WaitingView() {
 export function AllSessionsView() {
   const { sessions } = useApp();
   const visible = () => sessions.list().filter((s) => !s.archived);
-  const isActive = (s: SessionRow) => s.status === "running" || s.status === "waiting";
   return (
     <Page
       title="Sessions"

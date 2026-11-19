@@ -310,6 +310,13 @@ pub struct BackgroundTask {
     pub kind: Option<String>,
 }
 
+/// The agent began a turn. Most follow a message, but an agent may start one itself, e.g. when a background
+/// task it was waiting on finishes.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TurnStarted {}
+kind!(TurnStarted, "turn.started");
+
 /// A turn finished (successfully, with an error, or interrupted).
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]

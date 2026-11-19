@@ -39,6 +39,30 @@ describe("fold", () => {
     expect(perm?.k === "permission" && perm.state).toBe("allowed");
   });
 
+  it("notes a background task ending, but not a foreground command's", () => {
+    const t = emptyTranscript();
+    const call = (id: string) =>
+      ev("cc.assistant", { type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: {} }] } });
+    const result = (id: string, content: string) =>
+      ev("cc.user", { type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content }] } });
+    const done = (id: string, status: string, summary: string) =>
+      ev("cc.system", { type: "system", subtype: "task_notification", tool_use_id: id, status, summary });
+
+    // Foreground: the notification comes before the result.
+    [call("fg"), done("fg", "completed", "ls"), result("fg", "a")].forEach((e) => fold(t, e));
+    // Background: the result ("running in background") comes first, the notification much later.
+    [call("bg"), result("bg", "Command running in background"), done("bg", "completed", "Run the tests")].forEach((e) =>
+      fold(t, e),
+    );
+    [call("bg2"), result("bg2", "started"), done("bg2", "failed", "Build")].forEach((e) => fold(t, e));
+
+    const notes = t.items.filter((i) => i.k === "note").map((n) => n.k === "note" && [n.text, n.tone]);
+    expect(notes).toEqual([
+      ["Background task finished: Run the tests", "quiet"],
+      ["Background task failed: Build", "warn"],
+    ]);
+  });
+
   it("shows the typed text of an imported user entry, but not meta or tool results", () => {
     const t = emptyTranscript();
     fold(t, ev("cc.user", { type: "user", message: { content: "first question" } }));

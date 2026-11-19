@@ -25,10 +25,11 @@ fn init_binds_new_native_id_once() {
     let (evs, known, _) = run(json!({"type": "system", "subtype": "init", "session_id": "b"}));
     assert!(matches!(&evs[0], DriverEvent::Bound { native_id } if native_id == "b"));
     assert!(matches!(&evs[1], DriverEvent::Raw { kind, .. } if kind == "cc.system"));
+    assert!(matches!(&evs[2], DriverEvent::TurnStarted(_)), "every init opens a turn");
     assert_eq!(known.as_deref(), Some("b"));
 
     let (evs, ..) = run(json!({"type": "system", "subtype": "init", "session_id": "a"}));
-    assert_eq!(evs.len(), 1, "same id: no rebind");
+    assert!(!evs.iter().any(|e| matches!(e, DriverEvent::Bound { .. })), "same id: no rebind");
 }
 
 #[test]
@@ -124,11 +125,21 @@ async fn drives_a_process_end_to_end() {
             DriverEvent::Raw { kind, .. } | DriverEvent::Ephemeral { kind, .. } => kinds.push(kind),
             DriverEvent::Bound { native_id } => kinds.push(format!("bound:{native_id}")),
             DriverEvent::Background(b) => kinds.push(format!("background:{}", b.tasks.len())),
+            DriverEvent::TurnStarted(_) => kinds.push("started".to_owned()),
         }
     }
     assert_eq!(
         kinds,
-        ["bound:fake-native-1", "cc.system", "cc.stream_event", "cc.assistant", "permission", "turn", "exited"]
+        [
+            "bound:fake-native-1",
+            "cc.system",
+            "started",
+            "cc.stream_event",
+            "cc.assistant",
+            "permission",
+            "turn",
+            "exited"
+        ]
     );
 }
 

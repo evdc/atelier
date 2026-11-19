@@ -283,6 +283,9 @@ async fn background_tasks_keep_an_idle_process() {
     .await;
     let kinds = c.event_kinds();
     assert!(kinds.iter().any(|k| k == "agent.background"), "{kinds:?}");
+    // Two turns from one message: the agent started the second itself, and the log says so.
+    let count = |kind: &str| kinds.iter().filter(|k| *k == kind).count();
+    assert_eq!((count("user.message"), count("turn.started")), (1, 2), "{kinds:?}");
     let frame = c.until(|m| m["t"] == "events" && kinds_in(m).iter().any(|(k, _)| k == "process.exited")).await;
     let (_, exited) = kinds_in(&frame).into_iter().find(|(k, _)| k == "process.exited").unwrap();
     assert_eq!(exited["detail"], json!("idle"));

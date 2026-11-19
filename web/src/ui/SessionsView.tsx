@@ -3,6 +3,7 @@ import type { Imported } from "../gen/Imported";
 import type { SessionRow } from "../gen/SessionRow";
 import { back, href } from "../lib/router";
 import { listWidth, saveListWidth, setListWidth } from "../lib/layout";
+import { isActive } from "../lib/status";
 import { nest, splitTrees, type Node } from "../lib/tree";
 import { byRecent, createView } from "../lib/view";
 import { useApp } from "./context";
@@ -182,5 +183,3 @@ export function SessionsView(props: { project: string; session?: string; creatin
     </div>
   );
 }
-
-const isActive = (s: SessionRow) => s.status === "running" || s.status === "waiting";

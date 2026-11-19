@@ -6,6 +6,7 @@ import { usd } from "../lib/time";
 import { dataUrl } from "../lib/images";
 import { sendSummary, spawnedId, summarize, toolStat } from "../agents/tools";
 import { href } from "../lib/router";
+import { dotClass } from "../lib/status";
 import { useApp } from "./context";
 import { ToolBody } from "./tools/ToolBody";
 import { Ask } from "./Ask";
@@ -261,7 +262,7 @@ function SpawnCard(props: { id: string; tool: ToolItem }) {
   const child = () => sessions.get(props.id);
   return (
     <a class="spawn-card" href={href({ name: "sessions", project: child()?.project ?? "", session: props.id })}>
-      <i class={`st ${child()?.status ?? "idle"}`} />
+      <i class={`st ${child() ? dotClass(child()!) : "idle"}`} />
       <span class="t">{child()?.title ?? String((props.tool.input as { title?: string })?.title ?? "spawned session")}</span>
       <span class="faint">{child()?.status ?? ""}</span>
     </a>

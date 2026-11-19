@@ -519,6 +519,10 @@
 .row .m .needs {
   color: var(--red);
 }
+.row .m .bg,
+.sh-meta .bg {
+  color: var(--gold);
+}
 
 .detail {
   display: flex;

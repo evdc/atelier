@@ -2,7 +2,9 @@
 //!
 //! Protocol notes (verified against CC 2.1.x, see `spikes/claude-stream-json`):
 //! - One long-lived process per session; each stdin `{"type":"user"}` line
-//!   starts a turn, which ends with a `{"type":"result"}` line.
+//!   starts a turn, which ends with a `{"type":"result"}` line. Every turn
+//!   opens with `{"type":"system","subtype":"init"}`, including turns CC starts
+//!   itself when a background task finishes.
 //! - `--permission-prompt-tool stdio` routes permission prompts (and
 //!   AskUserQuestion) to us as `control_request{subtype:"can_use_tool"}`; we
 //!   answer with `control_response`. Without it, prompts are auto-denied.
@@ -20,7 +22,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use atelier_core::domain::{
     AgentBackground, AgentKind, BackgroundTask, ExitReason, PermissionDecision, PermissionRequested, ProcessExited,
-    TurnEnded,
+    TurnEnded, TurnStarted,
 };
 use serde_json::{Value, json, value::RawValue};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -355,6 +357,7 @@ fn classify(
                 out.push(DriverEvent::Bound { native_id: id.to_owned() });
             }
             out.push(DriverEvent::Raw { kind: format!("{NS}.system"), body: raw(&msg) });
+            out.push(DriverEvent::TurnStarted(TurnStarted {}));
         }
         "system" if subtype == "background_tasks_changed" => {
             out.push(DriverEvent::Raw { kind: format!("{NS}.system"), body: raw(&msg) });

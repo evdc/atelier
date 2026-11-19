@@ -239,6 +239,13 @@ impl Supervisor {
         cmds.send(AgentCmd::Send { text, images }).map_err(|_| anyhow!("agent exited before receiving the message"))
     }
 
+    /// A turn began, possibly one nobody asked for: hold other sessions' messages until it ends.
+    fn turn_began(&self, id: &SessionId, generation: u64) {
+        if let Some(p) = self.inner.actors.lock().unwrap().get_mut(id).filter(|p| p.generation == generation) {
+            p.turn_active = true;
+        }
+    }
+
     /// A turn ended: start the next held message, if any, else the agent is free.
     fn turn_finished(&self, id: &SessionId, generation: u64) {
         let mut actors = self.inner.actors.lock().unwrap();
@@ -414,6 +421,11 @@ impl Supervisor {
                 }
                 DriverEvent::Bound { native_id } => NewEvent::new(&stream, actor.clone(), &AgentBound { native_id }),
                 DriverEvent::Background(b) => NewEvent::new(&stream, actor.clone(), &b),
+                DriverEvent::TurnStarted(t) => {
+                    // Usually already set by the message that asked for it; not when the agent woke itself.
+                    self.turn_began(&id, generation);
+                    NewEvent::new(&stream, actor.clone(), &t)
+                }
                 DriverEvent::TurnEnded(t) => {
                     turn_ok = !t.is_error;
                     turn_ended = true;

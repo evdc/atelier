@@ -2,6 +2,7 @@ import { createSignal, Show } from "solid-js";
 import type { SessionRow } from "../gen/SessionRow";
 import { rowSwipe, rowSwipeCommits } from "../lib/phone";
 import { href } from "../lib/router";
+import { backgroundLabel, dotClass } from "../lib/status";
 import { ago } from "../lib/time";
 import { useApp } from "./context";
 
@@ -104,13 +105,14 @@ export function SessionRowLink(props: {
           }
         }}
       >
-        <i class={`st ${s().status}`} />
+        <i class={`st ${dotClass(s())}`} />
         <span class="t">{s().title}</span>
         <span class="when">{ago(s().updated_at)}</span>
         <span class="m">
           <Show when={s().status === "waiting"}>
             <span class="needs">waiting on you</span>
           </Show>
+          <Show when={backgroundLabel(s())}>{(l) => <span class="bg">{l()}</span>}</Show>
           <Show when={s().archived}>
             <span class="faint">archived</span>
           </Show>

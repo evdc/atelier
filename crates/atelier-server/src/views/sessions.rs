@@ -15,6 +15,7 @@ pub const VIEW: &str = "sessions";
 ///
 /// ```text
 /// user.message ─▶ running ─(permission.requested)─▶ waiting
+/// turn.started while idle/failed (the agent woke itself) ─▶ running
 ///                    ▲  └──────(turn.ended)──────▶ idle | failed
 ///                    └──(permission.answered, none left pending)
 /// process.exited while running/waiting ─▶ failed (idle if Atelier stopped it)
@@ -32,7 +33,7 @@ impl Projection for Sessions {
         "sessions"
     }
     fn version(&self) -> u32 {
-        7
+        8
     }
     fn migrate(&self, db: &Connection) -> rusqlite::Result<()> {
         db.execute_batch(
@@ -158,6 +159,12 @@ impl Projection for Sessions {
 
             if parse::<UserMessage>(ev).is_some() {
                 set("status = ?1, last_input_hops = 0", &[&Running.as_str()])?;
+            } else if parse::<TurnStarted>(ev).is_some() {
+                // A turn a message started is already running; only a turn the agent began itself changes it.
+                if !matches!(status, Idle | Failed) {
+                    return Ok(());
+                }
+                set("status = ?1", &[&Running.as_str()])?;
             } else if let Some(m) = parse::<AgentMessage>(ev) {
                 // It queues behind a turn in progress, so it can't clear a pending request.
                 let next = if pending > 0 { Waiting } else { Running };
@@ -346,6 +353,47 @@ mod tests {
             ProcessExited { reason: ExitReason::Stopped, code: None, stderr_tail: String::new(), detail: None };
         store.append_one(NewEvent::new(stream, Actor::Atelier, &exited)).await.unwrap();
         assert_eq!(background().await, 0);
+    }
+
+    #[tokio::test]
+    async fn a_turn_the_agent_starts_itself_is_running() {
+        let stream = "p/p1/s/s1";
+        let (_dir, store) = created(stream).await;
+        let status = async || store.read(|c| get(c, "s1")).await.unwrap().unwrap().status;
+        let agent = || Actor::Agent("s1".into());
+        let started = || NewEvent::new(stream, agent(), &TurnStarted {});
+        let ended = || {
+            NewEvent::new(
+                stream,
+                agent(),
+                &TurnEnded { is_error: false, cost_usd: None, duration_ms: None, raw: serde_json::Value::Null },
+            )
+        };
+
+        // As seen in a real log: on resume, CC first spends a short turn on stale task notifications, and only
+        // then takes the person's message. The session is running for both.
+        let msg = UserMessage { text: "go".into(), images: vec![] };
+        store.append_one(NewEvent::new(stream, Actor::User, &msg)).await.unwrap();
+        store.append_one(started()).await.unwrap();
+        assert_eq!(status().await, SessionStatus::Running);
+        store.append_one(ended()).await.unwrap();
+        assert_eq!(status().await, SessionStatus::Idle);
+        store.append_one(started()).await.unwrap();
+        assert_eq!(status().await, SessionStatus::Running);
+        store.append_one(ended()).await.unwrap();
+        assert_eq!(status().await, SessionStatus::Idle);
+
+        // Waiting on a person stays waiting.
+        store.append_one(NewEvent::new(stream, Actor::User, &msg)).await.unwrap();
+        let ask = PermissionRequested {
+            request_id: "r".into(),
+            tool: "Bash".into(),
+            input: serde_json::Value::Null,
+            raw: serde_json::Value::Null,
+        };
+        store.append_one(NewEvent::new(stream, agent(), &ask)).await.unwrap();
+        store.append_one(started()).await.unwrap();
+        assert_eq!(status().await, SessionStatus::Waiting);
     }
 
     #[tokio::test]

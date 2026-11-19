@@ -28,6 +28,8 @@ async fn main() -> Result<()> {
         tokio::spawn(serve_tailnet(app.clone(), listen.port()));
     }
 
+    tokio::spawn(atelier_server::gc::run(app.clone()));
+
     let supervisor = app.supervisor.clone();
     let stopping = app.stopping.clone();
     axum::serve(listener, app.router())

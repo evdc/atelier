@@ -440,7 +440,7 @@ fn event<B: atelier_core::EventBody>(
 }
 
 /// Deletes the worktree of `s` if nothing in it would be lost, and records the removal on `s`'s stream.
-async fn remove_worktree(
+pub(crate) async fn remove_worktree(
     app: &App,
     actor: &Actor,
     cause: Option<Seq>,
@@ -469,7 +469,7 @@ async fn remove_worktree(
 }
 
 /// Serializes session archives, so the last reader and the owner can't both release the same worktree.
-static ARCHIVE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(crate) static ARCHIVE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Put in front of a branch's first message: the branch's base is a snapshot, so merging it back can conflict.
 const BRANCH_NOTE: &str = "This session's branch starts at a snapshot of its source's working tree, not at a commit \

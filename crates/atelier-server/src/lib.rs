@@ -12,6 +12,7 @@ pub mod board;
 pub mod browse;
 pub mod config;
 pub mod files;
+pub mod gc;
 pub mod import;
 pub mod mcp;
 pub mod message;

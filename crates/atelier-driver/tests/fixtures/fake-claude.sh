@@ -4,6 +4,7 @@
 # permission request. The answer to that request ends the turn, echoing the
 # control_response we received so tests can inspect it. The init message says
 # whether this process was started with --resume.
+# A message with `BG:<secs>` runs a background task (see below).
 # The one-shot titler (`claude -p --no-session-persistence ... --output-format json`) gets a fixed title.
 case "$*" in
   *--no-session-persistence*)
@@ -43,6 +44,26 @@ while IFS= read -r line; do
           echo '{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0,"duration_ms":1}'
           continue ;;
       esac
+      # `BG:<secs>` leaves a background task running when the turn ends. When it finishes, the agent starts a
+      # turn on its own, as the real CLI does on a task notification.
+      case "$line" in
+        *BG:*)
+          secs=$(printf '%s' "${line#*BG:}" | sed 's/[^0-9].*//')
+          echo '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"bg1","description":"tests","task_type":"local_bash"}]}'
+          echo '{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0,"duration_ms":1}'
+          (
+            # Not on stdout, so killing this subshell closes it.
+            sleep "$secs" >/dev/null &
+            wait $!
+            echo '{"type":"system","subtype":"background_tasks_changed","tasks":[]}'
+            echo '{"type":"system","subtype":"task_notification","task_id":"bg1","status":"completed","summary":"tests"}'
+            echo '{"type":"system","subtype":"init","session_id":"fake-native-1"}'
+            echo '{"type":"assistant","message":{"id":"m2","role":"assistant","content":[{"type":"text","text":"tests passed"}]}}'
+            echo '{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0,"duration_ms":1}'
+          ) &
+          bg=$!
+          continue ;;
+      esac
       echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}}'
       echo '{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"thinking","thinking":"","signature":"SIG"},{"type":"text","text":"hi"}]}}'
       echo '{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}'
@@ -52,3 +73,6 @@ while IFS= read -r line; do
       ;;
   esac
 done
+# Background tasks die with the process, as the real CLI's do.
+[ -n "${bg:-}" ] && kill "$bg" 2>/dev/null
+exit 0

@@ -169,6 +169,7 @@ mod tests {
             archived,
             imported: false,
             parent: parent.map(Into::into),
+            background: 0,
         }
     }
 

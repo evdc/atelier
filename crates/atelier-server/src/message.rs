@@ -106,6 +106,7 @@ mod tests {
             archived: false,
             imported: false,
             parent: None,
+            background: 0,
         }
     }
 

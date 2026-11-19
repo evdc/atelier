@@ -543,6 +543,8 @@ pub struct SessionRow {
     pub imported: bool,
     /// The session that spawned this one.
     pub parent: Option<SessionId>,
+    /// Background tasks (shells, monitors…) the agent has running. Its process is kept while there are any.
+    pub background: u32,
 }
 
 /// Subscription usage, from the latest `cc.rate_limit_event` per window across

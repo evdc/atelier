@@ -20,6 +20,9 @@ pub const VIEW: &str = "sessions";
 /// process.exited while running/waiting ─▶ failed (idle if Atelier stopped it)
 /// ```
 ///
+/// `background` counts the agent's running background tasks (latest `agent.background`); an idle session
+/// with some is still waiting on its own work. Their process going away ends them.
+///
 /// Vendor events (`cc.*`) are deliberately ignored: they don't change the
 /// summary, and touching rows per message would churn every watcher.
 pub struct Sessions;
@@ -29,7 +32,7 @@ impl Projection for Sessions {
         "sessions"
     }
     fn version(&self) -> u32 {
-        6
+        7
     }
     fn migrate(&self, db: &Connection) -> rusqlite::Result<()> {
         db.execute_batch(
@@ -55,7 +58,8 @@ impl Projection for Sessions {
                 worktree_removed INTEGER NOT NULL DEFAULT 0,
                 parent     TEXT,
                 -- Hops of the latest input (0 for a person's message): what a `send` from this session counts from.
-                last_input_hops INTEGER NOT NULL DEFAULT 0
+                last_input_hops INTEGER NOT NULL DEFAULT 0,
+                background INTEGER NOT NULL DEFAULT 0
              ) STRICT;
              -- One row per imported history file; `offset` is how far into it the log has seen.
              CREATE TABLE IF NOT EXISTS imports (
@@ -178,6 +182,8 @@ impl Projection for Sessions {
                 set("status = ?1, pending = ?2", &[&next.as_str(), &left])?;
             } else if let Some(p) = parse::<ProcessStarted>(ev) {
                 set("alive = 1, native_id = COALESCE(?1, native_id)", &[&p.native_id])?;
+            } else if let Some(b) = parse::<AgentBackground>(ev) {
+                set("background = ?1", &[&(b.tasks.len() as u32)])?;
             } else if let Some(b) = parse::<AgentBound>(ev) {
                 set("native_id = ?1", &[&b.native_id])?;
             } else if let Some(x) = parse::<ProcessExited>(ev) {
@@ -186,7 +192,7 @@ impl Projection for Sessions {
                     (Running | Waiting, _) => Failed,
                     (s, _) => s,
                 };
-                set("alive = 0, pending = 0, status = ?1", &[&next.as_str()])?;
+                set("alive = 0, pending = 0, background = 0, status = ?1", &[&next.as_str()])?;
             } else if let Some(r) = parse::<SessionRenamed>(ev) {
                 set("title = ?1", &[&r.title])?;
             } else if parse::<SessionArchived>(ev).is_some() {
@@ -207,7 +213,7 @@ impl Projection for Sessions {
 }
 
 const SELECT: &str = "SELECT id, project, stream, title, agent, workspace, model, status, alive, pending,
-                             turns, cost_usd, created_at, updated_at, archived, imported, parent
+                             turns, cost_usd, created_at, updated_at, archived, imported, parent, background
                       FROM sessions";
 
 pub fn list(c: &Connection, project: Option<&str>) -> Result<Vec<SessionRow>> {
@@ -276,6 +282,7 @@ fn row(r: &Row) -> rusqlite::Result<SessionRow> {
         archived: r.get(14)?,
         imported: r.get(15)?,
         parent: r.get::<_, Option<String>>(16)?.map(|p| p.as_str().into()),
+        background: r.get(17)?,
     })
 }
 
@@ -298,11 +305,9 @@ mod tests {
     use atelier_core::{Actor, NewEvent};
     use atelier_store::Store;
 
-    #[tokio::test]
-    async fn last_input_hops_follows_the_latest_input() {
+    async fn created(stream: &str) -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path().join("db"), super::super::projections()).unwrap();
-        let stream = "p/p1/s/s1";
         let created = SessionCreated {
             id: "s1".into(),
             project: "p1".into(),
@@ -322,6 +327,31 @@ mod tests {
             parent: None,
         };
         store.append_one(NewEvent::new(stream, Actor::Atelier, &created)).await.unwrap();
+        (dir, store)
+    }
+
+    #[tokio::test]
+    async fn background_is_the_latest_task_count_until_the_process_exits() {
+        let stream = "p/p1/s/s1";
+        let (_dir, store) = created(stream).await;
+        let background = async || store.read(|c| get(c, "s1")).await.unwrap().unwrap().background;
+        let task = |id: &str| BackgroundTask { id: id.into(), description: String::new(), kind: None };
+        let changed = |tasks| NewEvent::new(stream, Actor::Agent("s1".into()), &AgentBackground { tasks });
+
+        store.append_one(changed(vec![task("a"), task("b")])).await.unwrap();
+        assert_eq!(background().await, 2);
+        store.append_one(changed(vec![task("b")])).await.unwrap();
+        assert_eq!(background().await, 1);
+        let exited =
+            ProcessExited { reason: ExitReason::Stopped, code: None, stderr_tail: String::new(), detail: None };
+        store.append_one(NewEvent::new(stream, Actor::Atelier, &exited)).await.unwrap();
+        assert_eq!(background().await, 0);
+    }
+
+    #[tokio::test]
+    async fn last_input_hops_follows_the_latest_input() {
+        let stream = "p/p1/s/s1";
+        let (_dir, store) = created(stream).await;
         let hops = || store.read(|c| last_input_hops(c, "s1"));
         assert_eq!(hops().await.unwrap(), 0);
 

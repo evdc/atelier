@@ -15,7 +15,9 @@ pub mod claude;
 use std::path::PathBuf;
 
 use atelier_core::SessionId;
-use atelier_core::domain::{AgentKind, PermissionDecision, PermissionRequested, ProcessExited, TurnEnded};
+use atelier_core::domain::{
+    AgentBackground, AgentKind, PermissionDecision, PermissionRequested, ProcessExited, TurnEnded,
+};
 use serde_json::value::RawValue;
 use tokio::sync::mpsc;
 
@@ -105,6 +107,8 @@ pub enum DriverEvent {
         native_id: String,
     },
     TurnEnded(TurnEnded),
+    /// The set of running background tasks changed (follows the `Raw` event it was read from).
+    Background(AgentBackground),
     Permission(PermissionRequested),
     Exited(ProcessExited),
 }

@@ -18,7 +18,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use atelier_core::domain::{AgentKind, ExitReason, PermissionDecision, PermissionRequested, ProcessExited, TurnEnded};
+use atelier_core::domain::{
+    AgentBackground, AgentKind, BackgroundTask, ExitReason, PermissionDecision, PermissionRequested, ProcessExited,
+    TurnEnded,
+};
 use serde_json::{Value, json, value::RawValue};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, Command};
@@ -353,6 +356,10 @@ fn classify(
             }
             out.push(DriverEvent::Raw { kind: format!("{NS}.system"), body: raw(&msg) });
         }
+        "system" if subtype == "background_tasks_changed" => {
+            out.push(DriverEvent::Raw { kind: format!("{NS}.system"), body: raw(&msg) });
+            out.push(DriverEvent::Background(background_tasks(&msg)));
+        }
         "assistant" => {
             strip_signatures(&mut msg);
             out.push(DriverEvent::Raw { kind: format!("{NS}.assistant"), body: raw(&msg) });
@@ -394,6 +401,25 @@ fn classify(
         _ => out.push(DriverEvent::Raw { kind: format!("{NS}.{ty}"), body: raw(&msg) }),
     }
     out
+}
+
+/// `tasks` of a `background_tasks_changed` message: the full list of what is still running.
+fn background_tasks(msg: &Value) -> AgentBackground {
+    let field = |t: &Value, k: &str| t.get(k).and_then(Value::as_str).map(str::to_owned);
+    let tasks = msg
+        .get("tasks")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|t| {
+            Some(BackgroundTask {
+                id: field(t, "task_id")?,
+                description: field(t, "description").unwrap_or_default(),
+                kind: field(t, "task_type"),
+            })
+        })
+        .collect();
+    AgentBackground { tasks }
 }
 
 /// Thinking-block signatures are large opaque blobs only the API needs

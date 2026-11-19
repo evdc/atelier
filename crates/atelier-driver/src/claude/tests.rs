@@ -49,6 +49,27 @@ fn result_becomes_turn_ended() {
 }
 
 #[test]
+fn background_tasks_are_kept_verbatim_and_typed() {
+    // As CC 2.1.x prints it (a Monitor shows up as a `local_bash` task).
+    let (evs, ..) = run(json!({"type": "system", "subtype": "background_tasks_changed", "session_id": "a",
+        "tasks": [{"description": "workspace test failures or completion", "run_id": "r", "task_id": "b3av5tm0a",
+                   "task_type": "local_bash"}, {"description": "no id"}]}));
+    assert!(matches!(&evs[0], DriverEvent::Raw { kind, body } if kind == "cc.system" && body.get().contains("run_id")));
+    let DriverEvent::Background(b) = &evs[1] else { panic!() };
+    assert_eq!(
+        b.tasks,
+        [BackgroundTask {
+            id: "b3av5tm0a".into(),
+            description: "workspace test failures or completion".into(),
+            kind: Some("local_bash".into())
+        }]
+    );
+
+    let (evs, ..) = run(json!({"type": "system", "subtype": "background_tasks_changed", "tasks": []}));
+    assert!(matches!(&evs[1], DriverEvent::Background(b) if b.tasks.is_empty()));
+}
+
+#[test]
 fn unknown_control_requests_are_refused_not_ignored() {
     let (evs, _, replies) =
         run(json!({"type": "control_request", "request_id": "x", "request": {"subtype": "hook_callback"}}));
@@ -102,6 +123,7 @@ async fn drives_a_process_end_to_end() {
             }
             DriverEvent::Raw { kind, .. } | DriverEvent::Ephemeral { kind, .. } => kinds.push(kind),
             DriverEvent::Bound { native_id } => kinds.push(format!("bound:{native_id}")),
+            DriverEvent::Background(b) => kinds.push(format!("background:{}", b.tasks.len())),
         }
     }
     assert_eq!(

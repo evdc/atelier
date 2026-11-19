@@ -25,4 +25,8 @@ imported: boolean,
 /**
  * The session that spawned this one.
  */
-parent: SessionId | null, };
+parent: SessionId | null, 
+/**
+ * Background tasks (shells, monitors…) the agent has running. Its process is kept while there are any.
+ */
+background: number, };

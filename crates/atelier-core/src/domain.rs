@@ -289,6 +289,27 @@ pub struct AgentBound {
 }
 kind!(AgentBound, "agent.bound");
 
+/// The agent's background work (shells, monitors, subagents) changed. `tasks` is everything still running,
+/// not a delta, so the latest one is the state. The vendor's own record is logged alongside it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AgentBackground {
+    pub tasks: Vec<BackgroundTask>,
+}
+kind!(AgentBackground, "agent.background");
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct BackgroundTask {
+    /// The vendor's task id.
+    pub id: String,
+    #[serde(default)]
+    pub description: String,
+    /// The vendor's task type (e.g. `local_bash`, `local_agent`).
+    #[serde(default)]
+    pub kind: Option<String>,
+}
+
 /// A turn finished (successfully, with an error, or interrupted).
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]

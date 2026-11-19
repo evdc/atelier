@@ -253,6 +253,43 @@ async fn renamed_titles(c: &mut Client, stream: &str) -> Vec<(String, String)> {
 }
 
 #[tokio::test]
+async fn background_tasks_keep_an_idle_process() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]);
+
+    let (app, addr) = boot(tmp.path(), Duration::from_secs(1)).await;
+    let mut c = Client::connect(addr, "secret").await;
+    let project = c.rpc("project.add", json!({"path": repo.to_str().unwrap()})).await["id"].clone();
+    c.send(json!({"t": "watch", "id": 2, "view": "sessions", "scope": project})).await;
+    c.until(|m| m["t"] == "snapshot" && m["watch"] == 2).await;
+
+    // The turn ends with a task still running for three seconds: idle, but not to be reaped.
+    let created = c.rpc("session.create", json!({"project": project, "prompt": "run the tests BG:3"})).await;
+    let (sid, stream) = (created["id"].clone(), created["stream"].as_str().unwrap().to_owned());
+    c.until(|m| session_row_matches(m, |r| r["id"] == sid && r["status"] == "idle" && r["background"] == 1)).await;
+    c.send(json!({"t": "sub", "id": 3, "filter": {"stream": stream}, "from": 1})).await;
+    c.until(|m| m["t"] == "live" && m["sub"] == 3).await;
+    tokio::time::sleep(Duration::from_millis(2000)).await;
+    c.rpc("session.changes", json!({"session": sid})).await;
+    assert!(!c.event_kinds().iter().any(|k| k == "process.exited"), "reaped with a background task running");
+
+    // The task finishes and the agent reports on its own; only then is the process idle.
+    c.until(|m| {
+        session_row_matches(m, |r| r["id"] == sid && r["status"] == "idle" && r["turns"] == 2 && r["background"] == 0)
+    })
+    .await;
+    let kinds = c.event_kinds();
+    assert!(kinds.iter().any(|k| k == "agent.background"), "{kinds:?}");
+    let frame = c.until(|m| m["t"] == "events" && kinds_in(m).iter().any(|(k, _)| k == "process.exited")).await;
+    let (_, exited) = kinds_in(&frame).into_iter().find(|(k, _)| k == "process.exited").unwrap();
+    assert_eq!(exited["detail"], json!("idle"));
+    app.supervisor.shutdown().await;
+}
+
+#[tokio::test]
 async fn idle_process_is_reaped_and_resumed_on_next_message() {
     let tmp = tempfile::tempdir().unwrap();
     let repo = tmp.path().join("repo");

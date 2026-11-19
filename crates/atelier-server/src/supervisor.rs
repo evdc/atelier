@@ -55,6 +55,9 @@ struct Inner {
 
 /// How often the reaper looks for idle processes.
 const REAP_EVERY: Duration = Duration::from_secs(30);
+/// How long a process with background tasks may stay quiet before it is reaped anyway: its tasks die with it,
+/// but one that was forgotten (or a monitor that never ends) shouldn't hold a process forever.
+const BACKGROUND_QUIET_MAX: Duration = Duration::from_secs(2 * 60 * 60);
 /// `process.exited.detail` for a process the reaper stopped.
 pub const IDLE_DETAIL: &str = "idle";
 
@@ -122,8 +125,9 @@ impl Supervisor {
     }
 
     /// Stop processes that have been quiet for `idle` while their session is idle: no turn running, no
-    /// permission request waiting. Quiet is re-checked under the lock, so a command that arrives while we
-    /// look keeps its process.
+    /// permission request waiting. Background tasks (a test run, a monitor) end with their process and the
+    /// agent wakes when they finish, so while there are any the limit is [`BACKGROUND_QUIET_MAX`] instead.
+    /// Quiet is re-checked under the lock, so a command that arrives while we look keeps its process.
     async fn reap_idle(&self, idle: Duration) {
         let quiet: Vec<SessionId> = {
             let actors = self.inner.actors.lock().unwrap();
@@ -141,9 +145,10 @@ impl Supervisor {
             if !matches!(row.status, SessionStatus::Idle) || row.pending > 0 {
                 continue;
             }
+            let limit = if row.background > 0 { idle.max(BACKGROUND_QUIET_MAX) } else { idle };
             let mut actors = self.inner.actors.lock().unwrap();
             let Some(p) = actors.get_mut(&id) else { continue };
-            if p.reaping.load(Ordering::Acquire) || p.cmds.is_closed() || p.last_active.elapsed() < idle {
+            if p.reaping.load(Ordering::Acquire) || p.cmds.is_closed() || p.last_active.elapsed() < limit {
                 continue;
             }
             tracing::info!(session = %id, "stopping idle agent process");
@@ -408,6 +413,7 @@ impl Supervisor {
                     continue;
                 }
                 DriverEvent::Bound { native_id } => NewEvent::new(&stream, actor.clone(), &AgentBound { native_id }),
+                DriverEvent::Background(b) => NewEvent::new(&stream, actor.clone(), &b),
                 DriverEvent::TurnEnded(t) => {
                     turn_ok = !t.is_error;
                     turn_ended = true;

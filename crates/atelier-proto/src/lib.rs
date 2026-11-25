@@ -225,7 +225,7 @@ pub enum Call {
         #[ts(optional)]
         session: Option<SessionId>,
     },
-    /// The Markdown files at the root of the project checkout (or `session`'s worktree) and in its `docs/`, for
+    /// The Markdown files anywhere in the project checkout (or `session`'s worktree), for
     /// the Docs list. A read. Result: [`FilePaths`].
     #[serde(rename = "file.list")]
     FileList {

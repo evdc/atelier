@@ -75,17 +75,39 @@ pub async fn read_inside(root: &Path, rel: &str) -> Result<atelier_proto::FileTe
     Ok(atelier_proto::FileText { hash: format!("{:016x}", views::files::hash(&text)), text })
 }
 
-/// Markdown files at the root of `root` and in its `docs/`, as relative paths. Dot-files are skipped.
+/// Folders never worth descending into: dependencies and build output, which hold thousands of READMEs.
+const SKIP_DIRS: [&str; 6] = ["node_modules", "target", "dist", "build", "vendor", "__pycache__"];
+const LIST_MAX_DEPTH: usize = 8;
+const LIST_MAX_FILES: usize = 2000;
+
+/// Markdown files anywhere under `root`, as relative paths. Dot-files and dot-folders, dependency/build folders and
+/// symlinked folders (which could loop or leave the checkout) are skipped; the walk is bounded in depth and count.
 pub async fn list_docs(root: &Path) -> Result<atelier_proto::FilePaths> {
     let mut paths = Vec::new();
-    for dir in ["", "docs"] {
-        let Ok(mut rd) = tokio::fs::read_dir(root.join(dir)).await else { continue };
+    let mut stack = vec![(String::new(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(mut rd) = tokio::fs::read_dir(root.join(&dir)).await else { continue };
         while let Some(e) = rd.next_entry().await? {
             let name = e.file_name().to_string_lossy().into_owned();
-            let md = name.len() > 3 && name.to_ascii_lowercase().ends_with(".md") && !name.starts_with('.');
+            if name.starts_with('.') {
+                continue;
+            }
+            let rel = if dir.is_empty() { name.clone() } else { format!("{dir}/{name}") };
+            let Ok(ty) = e.file_type().await else { continue };
+            if ty.is_dir() {
+                if depth < LIST_MAX_DEPTH && !SKIP_DIRS.contains(&name.as_str()) {
+                    stack.push((rel, depth + 1));
+                }
+                continue;
+            }
+            let md = name.len() > 3 && name.to_ascii_lowercase().ends_with(".md");
             // `metadata` follows links: a link to a file counts, and `file.read` still refuses it if it leaves the root.
             if md && tokio::fs::metadata(e.path()).await.is_ok_and(|m| m.is_file()) {
-                paths.push(if dir.is_empty() { name } else { format!("{dir}/{name}") });
+                paths.push(rel);
+                if paths.len() >= LIST_MAX_FILES {
+                    stack.clear();
+                    break;
+                }
             }
         }
     }

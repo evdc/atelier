@@ -71,6 +71,9 @@ export function SessionsView(props: { project: string; session?: string; creatin
           <a class="btn quiet" href={href({ name: "tickets", project: props.project })} title="Ticket board">
             Tickets
           </a>
+          <a class="btn quiet" href={href({ name: "docs", project: props.project })} title="Documents">
+            Docs
+          </a>
           <button
             class="btn quiet"
             disabled={importing()}

@@ -1697,6 +1697,10 @@ async fn file_read_stays_inside_the_root() {
     let repo = tmp.path().join("repo");
     std::fs::create_dir_all(repo.join("docs")).unwrap();
     std::fs::write(repo.join("docs/a.md"), "# A\n").unwrap();
+    std::fs::create_dir_all(repo.join("crates/x/deep")).unwrap();
+    std::fs::write(repo.join("crates/x/deep/n.md"), "# N\n").unwrap();
+    std::fs::create_dir_all(repo.join("node_modules/p")).unwrap();
+    std::fs::write(repo.join("node_modules/p/README.md"), "# P\n").unwrap();
     std::fs::write(repo.join("bin.dat"), b"a\0b").unwrap();
     std::fs::write(repo.join("big.md"), vec![b'x'; 1024 * 1024 + 1]).unwrap();
     let secret = tmp.path().join("secret.md");
@@ -1745,7 +1749,7 @@ async fn file_read_stays_inside_the_root() {
     }
     assert_eq!(c.rpc("file.read", read(".atelier/notes/n.md")).await["text"], "n");
     let list = c.rpc("file.list", json!({"project": pid})).await;
-    assert_eq!(list["paths"], json!(["big.md", "docs/a.md", "inside.md", "link.md"]));
+    assert_eq!(list["paths"], json!(["big.md", "crates/x/deep/n.md", "docs/a.md", "inside.md", "link.md"]));
     assert!(rpc_err(&mut c, "file.read", read("bin.dat")).await.contains("isn't a text file"));
     assert!(rpc_err(&mut c, "file.read", read("big.md")).await.contains("over 1024 KB"));
     app.supervisor.shutdown().await;

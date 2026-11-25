@@ -5,7 +5,8 @@
 //! Deliberate exceptions: `session.changes`, `session.diff`, `fs.list` and
 //! `fs.suggest` return a computed snapshot of the filesystem (git's view of a
 //! worktree, a directory listing). That's a read, like `cat`, not state of the
-//! system; nothing is logged for it.
+//! system; nothing is logged for it. `search.query` is a read too: a ranked
+//! answer to one question, too ad hoc to be a watched view.
 //!
 //! Every call runs *as* someone: the person (`Actor::User`) or an agent (`Actor::Agent`, from the MCP server).
 //! The actor and the event that caused the call go onto everything the call appends. Agents may not make
@@ -290,6 +291,14 @@ pub async fn handle(app: &App, actor: Actor, cause: Option<Seq>, call: Call) -> 
         Call::FileList { project, session } => {
             let root = read_root(app, &project, session.as_ref()).await?;
             Ok(serde_json::to_value(files::list_docs(std::path::Path::new(&root)).await?)?)
+        }
+        Call::SearchQuery { q, project, limit } => {
+            let limit = limit.unwrap_or(30).clamp(1, 100) as usize;
+            let hits = app
+                .store
+                .read(move |c| views::search::query(c, &q, project.as_ref().map(|p| p.as_str()), limit))
+                .await?;
+            Ok(serde_json::to_value(hits)?)
         }
         Call::BoardUpdate { project, config } => {
             board_update(app, &actor, &project, &config).await?;

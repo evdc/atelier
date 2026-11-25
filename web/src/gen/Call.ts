@@ -26,4 +26,8 @@ images?: Array<Image>, } } | { "method": "session.interrupt", "params": { sessio
 /**
  * Include dot-directories.
  */
-hidden?: boolean, } } | { "method": "fs.suggest", "params": Record<symbol, never> };
+hidden?: boolean, } } | { "method": "fs.suggest", "params": Record<symbol, never> } | { "method": "search.query", "params": { q: string, project?: ProjectId, 
+/**
+ * Sessions to return (default 30, at most 100).
+ */
+limit?: number, } };

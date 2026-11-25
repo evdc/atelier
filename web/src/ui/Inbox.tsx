@@ -37,9 +37,14 @@ export function AllSessionsView() {
     <Page
       title="Sessions"
       action={
-        <a class="btn" href={href({ name: "new" })} title="New session">
-          New
-        </a>
+        <>
+          <a class="btn quiet narrow-only" href={href({ name: "search", q: "" })} title="Search sessions">
+            Search
+          </a>
+          <a class="btn" href={href({ name: "new" })} title="New session">
+            New
+          </a>
+        </>
       }
     >
       <Show when={visible().some(isActive)}>

@@ -16,6 +16,7 @@ import { SessionsView } from "./SessionsView";
 import { TicketsView } from "./TicketsView";
 import { Footer } from "./Footer";
 import { Sidebar } from "./Sidebar";
+import { focusOnFind, SearchView } from "./Search";
 import { Tabs } from "./Tabs";
 
 // Loaded on first open: most visits are sessions and the board.
@@ -27,6 +28,7 @@ export function App(props: { conn: Conn }) {
   const sessions = createView<SessionRow>(props.conn, "sessions", null, byRecent);
   const usage = createView<UsageRow>(props.conn, "usage", null, () => 0);
   onCleanup(trackViewport());
+  focusOnFind();
 
   // Notify once when a session starts needing you, and while it is not on screen.
   // The first snapshot only sets the baseline (see lib/attention.ts).
@@ -56,6 +58,11 @@ export function App(props: { conn: Conn }) {
   const ticketsRoute = () => {
     const r = route();
     return r.name === "tickets" ? r : null;
+  };
+
+  const searchRoute = () => {
+    const r = route();
+    return r.name === "search" ? r : null;
   };
 
   const docRoute = () => {
@@ -103,6 +110,7 @@ export function App(props: { conn: Conn }) {
                 </Show>
               )}
             </Match>
+            <Match when={searchRoute()}>{(r) => <SearchView q={r().q} project={r().project} />}</Match>
             <Match when={route().name === "waiting"}>
               <WaitingView />
             </Match>

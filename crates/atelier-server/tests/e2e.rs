@@ -1744,3 +1744,29 @@ async fn file_read_stays_inside_the_root() {
     assert!(rpc_err(&mut c, "file.read", read("big.md")).await.contains("over 1024 KB"));
     app.supervisor.shutdown().await;
 }
+
+#[tokio::test]
+async fn search_finds_a_session_by_its_reply() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]);
+
+    let (app, addr) = boot(tmp.path(), Duration::from_secs(600)).await;
+    let mut c = Client::connect(addr, "secret").await;
+    // Waiting on the permission request means the reply ("hi") is already in the log.
+    let (project, sid, _) = session_in_project(&mut c, &repo, "Tidy the parser").await;
+
+    let hits = c.rpc("search.query", json!({"q": "hi"})).await;
+    let hit = &hits.as_array().unwrap()[0];
+    assert_eq!((&hit["session"], &hit["project"], &hit["role"]), (&sid, &project, &json!("agent")));
+    assert_eq!(hit["snippet"], "\u{2}hi\u{3}");
+    assert_eq!(hit["title"], "Tidy the parser");
+
+    let scoped = c.rpc("search.query", json!({"q": "pars", "project": project, "limit": 5})).await;
+    assert_eq!(scoped[0]["session"], sid);
+    assert_eq!(c.rpc("search.query", json!({"q": "pars", "project": "elsewhere"})).await, json!([]));
+    assert_eq!(c.rpc("search.query", json!({"q": "  "})).await, json!([]));
+    app.supervisor.shutdown().await;
+}

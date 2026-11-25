@@ -4,6 +4,8 @@
 //   #/waiting                  sessions waiting on you, across projects (home on a phone)
 //   #/sessions                 every session, across projects
 //   #/new                      start a session in a project chosen there
+//   #/search?q=…               sessions that mention something, across projects
+//   #/p/<project>/search?q=…   ... in one project
 //   #/p/<project>              a project's sessions
 //   #/p/<project>/new          start a session
 //   #/p/<project>/tickets      the project's ticket board
@@ -17,6 +19,7 @@ export type Route =
   | { name: "waiting" }
   | { name: "all" }
   | { name: "new" }
+  | { name: "search"; q: string; project?: string }
   | { name: "tickets"; project: string; ticket?: string }
   | { name: "docs"; project: string }
   | { name: "doc"; project: string; path: string; session?: string; anchor?: string }
@@ -46,11 +49,13 @@ export function parse(hash: string): Route {
       return r;
     }
     if (parts[2] === "new") return { name: "sessions", project, creating: true };
+    if (parts[2] === "search") return { name: "search", q: q.get("q") ?? "", project };
     return { name: "sessions", project };
   }
   if (parts[0] === "waiting") return { name: "waiting" };
   if (parts[0] === "sessions") return { name: "all" };
   if (parts[0] === "new") return { name: "new" };
+  if (parts[0] === "search") return { name: "search", q: q.get("q") ?? "" };
   return { name: "projects" };
 }
 
@@ -59,6 +64,10 @@ export function href(r: Route): string {
   if (r.name === "waiting") return "#/waiting";
   if (r.name === "all") return "#/sessions";
   if (r.name === "new") return "#/new";
+  if (r.name === "search") {
+    const qs = r.q ? `?${new URLSearchParams({ q: r.q })}` : "";
+    return `${r.project ? `#/p/${encodeURIComponent(r.project)}` : "#"}/search${qs}`;
+  }
   const p = `#/p/${encodeURIComponent(r.project)}`;
   if (r.name === "tickets") return r.ticket ? `${p}/tickets/${encodeURIComponent(r.ticket)}` : `${p}/tickets`;
   if (r.name === "docs") return `${p}/doc`;

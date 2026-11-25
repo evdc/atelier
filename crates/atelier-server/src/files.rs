@@ -75,44 +75,69 @@ pub async fn read_inside(root: &Path, rel: &str) -> Result<atelier_proto::FileTe
     Ok(atelier_proto::FileText { hash: format!("{:016x}", views::files::hash(&text)), text })
 }
 
-/// Folders never worth descending into: dependencies and build output, which hold thousands of READMEs.
+/// Folders never worth descending into outside a git repository: dependencies and build output.
 const SKIP_DIRS: [&str; 6] = ["node_modules", "target", "dist", "build", "vendor", "__pycache__"];
 const LIST_MAX_DEPTH: usize = 8;
-const LIST_MAX_FILES: usize = 2000;
+/// Caps on `file.list`: Markdown only, and every file.
+const LIST_MAX_DOCS: usize = 2000;
+const LIST_MAX_ALL: usize = 20_000;
 
-/// Markdown files anywhere under `root`, as relative paths. Dot-files and dot-folders, dependency/build folders and
-/// symlinked folders (which could loop or leave the checkout) are skipped; the walk is bounded in depth and count.
-pub async fn list_docs(root: &Path) -> Result<atelier_proto::FilePaths> {
+/// Whether `file.list` shows `rel`: no dot-names, except a leading `.atelier/` when listing every file (in the
+/// Markdown listing the client has those from the `docs` view, live).
+fn listed(rel: &str, all: bool) -> bool {
+    rel.split('/').enumerate().all(|(i, n)| !n.is_empty() && (!n.starts_with('.') || (all && i == 0 && n == DIR)))
+        && (all || is_md(rel))
+}
+
+fn is_md(rel: &str) -> bool {
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    name.len() > 3 && name.to_ascii_lowercase().ends_with(".md")
+}
+
+/// Files under `root` as sorted relative paths: Markdown only, or every file with `all`. In a git work tree it's
+/// what git tracks plus untracked files it doesn't ignore; elsewhere a bounded walk that skips dependency/build
+/// folders and symlinked folders (which could loop or leave the checkout).
+pub async fn list(root: &Path, all: bool) -> Result<atelier_proto::FilePaths> {
+    let cap = if all { LIST_MAX_ALL } else { LIST_MAX_DOCS };
+    let ls = ["ls-files", "-z", "--cached", "--others", "--exclude-standard"];
+    let mut paths = match crate::workspace::git_raw(root, &ls).await {
+        Ok(out) => out.split('\0').filter(|p| listed(p, all)).map(str::to_owned).collect(),
+        Err(_) => walk_listing(root, all, cap).await?,
+    };
+    paths.sort();
+    paths.dedup();
+    let truncated = paths.len() > cap;
+    paths.truncate(cap);
+    Ok(atelier_proto::FilePaths { paths, truncated })
+}
+
+/// Up to `cap + 1` listed files under `root`, so the caller can tell the cap was hit.
+async fn walk_listing(root: &Path, all: bool, cap: usize) -> Result<Vec<String>> {
     let mut paths = Vec::new();
     let mut stack = vec![(String::new(), 0usize)];
     while let Some((dir, depth)) = stack.pop() {
         let Ok(mut rd) = tokio::fs::read_dir(root.join(&dir)).await else { continue };
         while let Some(e) = rd.next_entry().await? {
             let name = e.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') {
-                continue;
-            }
             let rel = if dir.is_empty() { name.clone() } else { format!("{dir}/{name}") };
             let Ok(ty) = e.file_type().await else { continue };
             if ty.is_dir() {
-                if depth < LIST_MAX_DEPTH && !SKIP_DIRS.contains(&name.as_str()) {
+                let shown = !name.starts_with('.') || (all && rel == DIR);
+                if shown && depth < LIST_MAX_DEPTH && !SKIP_DIRS.contains(&name.as_str()) {
                     stack.push((rel, depth + 1));
                 }
                 continue;
             }
-            let md = name.len() > 3 && name.to_ascii_lowercase().ends_with(".md");
             // `metadata` follows links: a link to a file counts, and `file.read` still refuses it if it leaves the root.
-            if md && tokio::fs::metadata(e.path()).await.is_ok_and(|m| m.is_file()) {
+            if listed(&rel, all) && tokio::fs::metadata(e.path()).await.is_ok_and(|m| m.is_file()) {
                 paths.push(rel);
-                if paths.len() >= LIST_MAX_FILES {
-                    stack.clear();
-                    break;
+                if paths.len() > cap {
+                    return Ok(paths);
                 }
             }
         }
     }
-    paths.sort();
-    Ok(atelier_proto::FilePaths { paths })
+    Ok(paths)
 }
 
 /// One mutex per project, so a watcher ingest and an RPC write of the same file can't both append.

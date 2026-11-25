@@ -1,13 +1,10 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
-import type { DocEntry } from "../gen/DocEntry";
 import type { DocRow } from "../gen/DocRow";
-import type { FilePaths } from "../gen/FilePaths";
 import type { FileText } from "../gen/FileText";
 import { createDoc } from "../lib/doc";
 import type { DocHandle } from "../lib/docwrite";
-import { byFolder, isLive, isMarkdown, resolveLink } from "../lib/docpath";
-import { back, go, href } from "../lib/router";
-import { createView } from "../lib/view";
+import { isLive, isMarkdown, resolveLink } from "../lib/docpath";
+import { back, go, href, parentDir } from "../lib/router";
 import { useApp } from "./context";
 import { Doc, type DocApi } from "./doc/Doc";
 import type { Heading } from "./mdrender";
@@ -151,7 +148,12 @@ export function DocView(props: { project: string; path: string; session?: string
         <button class="btn quiet back" onClick={back} aria-label="Back">
           ‹
         </button>
-        <span class="mono dv-path">{props.path}</span>
+        <Show when={!props.session}>
+          <a class="btn quiet" href={href({ name: "docs", project: props.project, dir: parentDir(props.path) })} title="Up to the folder">
+            ↑
+          </a>
+        </Show>
+        <Crumbs project={props.project} path={props.path} session={props.session} />
         <Show when={!live()}>
           <span class="faint dv-note">snapshot · read-only</span>
           <button class="btn quiet" disabled={busy()} onClick={() => void load()}>
@@ -212,81 +214,27 @@ function Missing(props: { live: boolean; ready: boolean; err: boolean }) {
   );
 }
 
-/** The project's documents: mirrored `.atelier/` notes (live) and the repo's top-level Markdown (snapshots). */
-export function DocsView(props: { project: string }) {
-  const { conn, projects } = useApp();
-  const entries = createView<DocEntry>(conn, "docs", props.project, (a, b) => (a.path < b.path ? -1 : 1), "key");
-  const [repo, setRepo] = createSignal<string[]>([]);
-  const [err, setErr] = createSignal("");
-  const [loaded, setLoaded] = createSignal(false);
-  const load = () =>
-    conn
-      .call("file.list", { project: props.project })
-      .then((r) => {
-        setRepo((r as FilePaths).paths);
-        setErr("");
-      })
-      .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)))
-      .finally(() => setLoaded(true));
-  void load();
-
-  const [q, setQ] = createSignal("");
-  const groups = createMemo(() => {
-    const live = new Set(entries.list().map((e) => e.path));
-    const needle = q().trim().toLowerCase();
-    const all = [...new Set([...repo(), ...live])].filter((p) => !needle || p.toLowerCase().includes(needle));
-    return byFolder(all).map(([dir, paths]) => ({ dir, paths, live }));
-  });
-  const name = () => projects.get(props.project)?.name ?? "";
-
+/** `path` as links to each folder on the way to it, starting at the project. Plain text for a session's worktree,
+ *  which the Files tree doesn't show. */
+export function Crumbs(props: { project: string; path: string; session?: string }) {
+  const { projects } = useApp();
+  const parts = () => (props.path ? props.path.split("/") : []);
+  const dir = (i: number) => href({ name: "docs", project: props.project, dir: parts().slice(0, i + 1).join("/") });
   return (
-    <section class="dv dv-list" aria-label="Documents">
-      <div class="dv-bar">
-        <span class="dv-title">Docs</span>
-        <span class="faint">{name()}</span>
-        <input
-          class="dv-filter"
-          type="search"
-          placeholder="Filter"
-          aria-label="Filter documents"
-          value={q()}
-          onInput={(e) => setQ(e.currentTarget.value)}
-        />
-        <button class="btn quiet" onClick={() => void load()}>
-          Refresh
-        </button>
-      </div>
-      <div class="dv-scroll">
-        <div class="dv-page">
-          <Show when={err()}>
-            <p class="err" role="alert">
-              {err()}
-            </p>
-          </Show>
-          <For each={groups()}>
-            {(g) => (
-              <>
-                <div class="cap dv-dir">{g.dir || "Repository"}</div>
-                <ul class="dv-files">
-                  <For each={g.paths}>
-                    {(p) => (
-                      <li>
-                        <a href={href({ name: "doc", project: props.project, path: p })}>{p.slice(g.dir ? g.dir.length + 1 : 0)}</a>
-                        <Show when={g.live.has(p)}>
-                          <span class="faint mono">live</span>
-                        </Show>
-                      </li>
-                    )}
-                  </For>
-                </ul>
-              </>
-            )}
-          </For>
-          <Show when={loaded() && entries.ready() && !groups().length}>
-            <p class="faint th-empty">{q() ? "No document matches." : "No documents yet."}</p>
-          </Show>
-        </div>
-      </div>
-    </section>
+    <Show when={!props.session} fallback={<span class="mono dv-path">{props.path}</span>}>
+      <nav class="mono dv-path dv-crumbs" aria-label="Path">
+        <a href={href({ name: "docs", project: props.project, dir: "" })}>{projects.get(props.project)?.name ?? "/"}</a>
+        <For each={parts()}>
+          {(seg, i) => (
+            <>
+              <span class="faint">/</span>
+              <Show when={i() < parts().length - 1} fallback={<b>{seg}</b>}>
+                <a href={dir(i())}>{seg}</a>
+              </Show>
+            </>
+          )}
+        </For>
+      </nav>
+    </Show>
   );
 }

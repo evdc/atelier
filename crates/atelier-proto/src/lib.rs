@@ -225,14 +225,18 @@ pub enum Call {
         #[ts(optional)]
         session: Option<SessionId>,
     },
-    /// The Markdown files anywhere in the project checkout (or `session`'s worktree), for
-    /// the Docs list. A read. Result: [`FilePaths`].
+    /// The Markdown files anywhere in the project checkout (or `session`'s worktree), or every file with `all`, for
+    /// the Files view. Git's ignore rules apply in a repository; elsewhere dependency/build folders are skipped.
+    /// Dot-paths other than `.atelier/` are left out. A read. Result: [`FilePaths`].
     #[serde(rename = "file.list")]
     FileList {
         project: ProjectId,
         #[serde(default)]
         #[ts(optional)]
         session: Option<SessionId>,
+        #[serde(default)]
+        #[ts(optional)]
+        all: Option<bool>,
     },
     /// Directories inside `path` on the server (default: its user's home), for
     /// the add-project picker. Result: [`DirListing`].
@@ -320,6 +324,9 @@ pub struct FileText {
 #[ts(export)]
 pub struct FilePaths {
     pub paths: Vec<String>,
+    /// The listing stopped at its cap; more files exist.
+    #[serde(default)]
+    pub truncated: bool,
 }
 
 /// One session found by `search.query`.

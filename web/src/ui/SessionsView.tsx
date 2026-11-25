@@ -2,13 +2,14 @@ import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import type { Imported } from "../gen/Imported";
 import type { SessionRow } from "../gen/SessionRow";
 import { back, href } from "../lib/router";
-import { listWidth, saveListWidth, setListWidth } from "../lib/layout";
+import { listWidth } from "../lib/layout";
 import { isActive } from "../lib/status";
 import { nest, splitTrees, type Node } from "../lib/tree";
 import { byRecent, createView } from "../lib/view";
 import { useApp } from "./context";
 import { EdgeSwipe } from "./EdgeSwipe";
 import { NewSession } from "./NewSession";
+import { Resize } from "./Resize";
 import { SessionRowLink } from "./SessionRowLink";
 import { SessionView } from "./SessionView";
 
@@ -68,11 +69,12 @@ export function SessionsView(props: { project: string; session?: string; creatin
       <section class="list">
         <header class="list-h">
           <h2>{project()?.name ?? ""}</h2>
-          <a class="btn quiet" href={href({ name: "tickets", project: props.project })} title="Ticket board">
+          {/* The desktop sidebar's Views list has these; a phone has no sidebar. */}
+          <a class="btn quiet narrow-only" href={href({ name: "tickets", project: props.project })} title="Ticket board">
             Tickets
           </a>
-          <a class="btn quiet" href={href({ name: "docs", project: props.project })} title="Documents">
-            Docs
+          <a class="btn quiet narrow-only" href={href({ name: "docs", project: props.project })} title="Files">
+            Files
           </a>
           <button
             class="btn quiet"
@@ -115,37 +117,7 @@ export function SessionsView(props: { project: string; session?: string; creatin
             </For>
           </Show>
         </div>
-        <div
-          class="resize"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize session list"
-          tabindex="0"
-          onPointerDown={(e) => {
-            const el = e.currentTarget;
-            const x0 = e.clientX;
-            const w0 = listWidth();
-            el.setPointerCapture(e.pointerId);
-            el.classList.add("drag");
-            const move = (m: PointerEvent) => setListWidth(w0 + m.clientX - x0);
-            const up = () => {
-              el.classList.remove("drag");
-              el.removeEventListener("pointermove", move);
-              el.removeEventListener("pointerup", up);
-              el.removeEventListener("pointercancel", up);
-              saveListWidth();
-            };
-            el.addEventListener("pointermove", move);
-            el.addEventListener("pointerup", up);
-            el.addEventListener("pointercancel", up);
-          }}
-          onKeyDown={(e) => {
-            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-            e.preventDefault();
-            setListWidth(listWidth() + (e.key === "ArrowRight" ? 16 : -16));
-            saveListWidth();
-          }}
-        />
+        <Resize label="Resize session list" />
       </section>
 
       <section class="detail" ref={detail}>

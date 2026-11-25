@@ -1,9 +1,9 @@
 // A tiny hash router: the current route as a signal. Routes themselves live in routes.ts.
 
 import { createSignal } from "solid-js";
-import { home, href, NARROW, parse, tabOf, type Route, type Tab } from "./routes";
+import { home, href, NARROW, parentDir, parse, tabOf, type Route, type Tab } from "./routes";
 
-export { href, NARROW, type Route, type Tab };
+export { href, NARROW, parentDir, type Route, type Tab };
 
 const initial = home(location.hash, matchMedia(NARROW).matches);
 if (initial.name === "waiting" && !location.hash) history.replaceState(null, "", href(initial));
@@ -43,6 +43,8 @@ export function replace(r: Route) {
 export function back() {
   if (depth() > 0) return history.back();
   const r = route();
-  if (r.name === "doc") return go({ name: "docs", project: r.project });
+  // Up a level: a file goes to its folder, a folder to the tree.
+  if (r.name === "doc") return go({ name: "docs", project: r.project, dir: parentDir(r.path) });
+  if (r.name === "docs" && r.dir !== undefined) return go({ name: "docs", project: r.project });
   go(r.name === "sessions" && (r.session || r.creating) ? { name: "sessions", project: r.project } : { name: tab() });
 }

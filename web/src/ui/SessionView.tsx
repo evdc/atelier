@@ -6,6 +6,7 @@ import { back, go, href } from "../lib/router";
 import { prefillNewSession, readersOf, reviewPrompt, reviewTitle, shortCommit } from "../lib/review";
 import { backgroundLabel, dotClass } from "../lib/status";
 import { tokens, usd } from "../lib/time";
+import { TerminalDrawer } from "./TerminalDrawer";
 import { panelMode, setPanelMode, togglePanel } from "../lib/panel";
 import { ChangesList, createChanges, MergeButton, OpenInItems, totals } from "./Changes";
 import { Composer } from "./Composer";
@@ -255,6 +256,8 @@ export function SessionView(props: { row: Accessor<SessionRow> }) {
           onSend={(text, images) => conn.call("session.send", { session: s().id, text, images })}
         />
       </Show>
+      {/* Inside the chat column, so the terminal is as wide as the session it belongs to. */}
+      <TerminalDrawer />
       </div>
       <Show when={panelMode() !== "closed"}>
         <aside class="sv-side">

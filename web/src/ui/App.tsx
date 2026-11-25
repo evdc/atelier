@@ -1,6 +1,7 @@
 import { createEffect, lazy, Match, onCleanup, Show, Switch, untrack } from "solid-js";
 import type { ProjectRow } from "../gen/ProjectRow";
 import type { SessionRow } from "../gen/SessionRow";
+import type { TermRow } from "../gen/TermRow";
 import type { UsageRow } from "../gen/UsageRow";
 import { attention, type AttentionMemo } from "../lib/attention";
 import type { Conn } from "../lib/conn";
@@ -17,6 +18,7 @@ import { TicketsView } from "./TicketsView";
 import { Footer } from "./Footer";
 import { Sidebar } from "./Sidebar";
 import { Tabs } from "./Tabs";
+import { TerminalDrawer } from "./TerminalDrawer";
 
 // Loaded on first open: most visits are sessions and the board.
 const DocView = lazy(() => import("./DocView").then((m) => ({ default: m.DocView })));
@@ -26,6 +28,7 @@ export function App(props: { conn: Conn }) {
   const projects = createView<ProjectRow>(props.conn, "projects", null, byRecent);
   const sessions = createView<SessionRow>(props.conn, "sessions", null, byRecent);
   const usage = createView<UsageRow>(props.conn, "usage", null, () => 0);
+  const terminals = createView<TermRow>(props.conn, "terminals", null, (a, b) => a.id - b.id);
   onCleanup(trackViewport());
 
   // Notify once when a session starts needing you, and while it is not on screen.
@@ -68,7 +71,7 @@ export function App(props: { conn: Conn }) {
   };
 
   return (
-    <Ctx.Provider value={{ conn: props.conn, projects, sessions, usage }}>
+    <Ctx.Provider value={{ conn: props.conn, projects, sessions, usage, terminals }}>
       <div class="app" classList={{ "side-off": !sidebarOpen() }}>
         <Sidebar />
         <main class="main">
@@ -116,6 +119,7 @@ export function App(props: { conn: Conn }) {
               <ProjectsView />
             </Match>
           </Switch>
+          <TerminalDrawer />
         </main>
         <Footer />
         <Tabs />

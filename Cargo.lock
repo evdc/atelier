@@ -237,6 +237,7 @@ dependencies = [
  "axum",
  "dirs",
  "futures",
+ "libc",
  "notify",
  "rusqlite",
  "serde",

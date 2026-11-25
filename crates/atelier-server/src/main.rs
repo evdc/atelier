@@ -31,6 +31,7 @@ async fn main() -> Result<()> {
     tokio::spawn(atelier_server::gc::run(app.clone()));
 
     let supervisor = app.supervisor.clone();
+    let terminals = app.terminals.clone();
     let stopping = app.stopping.clone();
     axum::serve(listener, app.router())
         .with_graceful_shutdown(async move {
@@ -39,6 +40,7 @@ async fn main() -> Result<()> {
             let _ = stopping.send(true);
         })
         .await?;
+    terminals.shutdown();
     supervisor.shutdown().await;
     Ok(())
 }

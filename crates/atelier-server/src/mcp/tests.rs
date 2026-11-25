@@ -20,6 +20,7 @@ async fn app() -> (App, tempfile::TempDir) {
         claude_home: tmp.path().join("claude"),
         idle_timeout: Duration::from_secs(600),
         auto_title: false,
+        shell: Some("/bin/sh".into()),
         spawn: Default::default(),
         token: None,
     };

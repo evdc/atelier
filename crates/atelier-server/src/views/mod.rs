@@ -49,6 +49,8 @@ pub fn snapshot(c: &Connection, view: ViewName, scope: Option<&str>) -> Result<V
             Some(project) => vec![board::get(c, project)?],
             None => board::list(c)?,
         }),
+        // Live state of the server, not of the log: `sync` serves it from [`crate::terminal`].
+        ViewName::Terminals => Vec::new(),
     })
 }
 
@@ -62,6 +64,7 @@ pub fn row(c: &Connection, view: ViewName, key: &str) -> Result<Option<Value>> {
         ViewName::Doc => doc::get(c, key)?.map(to_value),
         ViewName::Docs => doc::entry(c, key)?.map(to_value),
         ViewName::Board => Some(to_value(board::get(c, key)?)),
+        ViewName::Terminals => None,
     })
 }
 

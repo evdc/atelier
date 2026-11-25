@@ -117,6 +117,7 @@ async fn session_lifecycle_over_websocket() {
         claude_home: tmp.path().join("claude"),
         idle_timeout: Duration::from_secs(600),
         auto_title: false,
+        shell: Some("/bin/sh".into()),
         spawn: Default::default(),
         token: Some("secret".into()),
     };
@@ -509,6 +510,7 @@ async fn tailnet_peers_and_tokens() {
         claude_home: tmp.path().join("claude"),
         idle_timeout: Duration::from_secs(600),
         auto_title: false,
+        shell: Some("/bin/sh".into()),
         spawn: Default::default(),
         token: Some("secret".into()),
     };
@@ -680,6 +682,7 @@ async fn boot_with(tmp: &Path, idle_timeout: Duration, auto_title: bool) -> (App
         claude_home: tmp.join("claude"),
         idle_timeout,
         auto_title,
+        shell: Some("/bin/sh".into()),
         spawn: Default::default(),
         token: Some("secret".into()),
     };
@@ -818,6 +821,7 @@ async fn import_runs_only_on_request_and_only_adds_what_is_new() {
         claude_home: tmp.path().join("claude"),
         idle_timeout: Duration::from_secs(600),
         auto_title: false,
+        shell: Some("/bin/sh".into()),
         spawn: Default::default(),
         token: Some("secret".into()),
     };
@@ -1362,6 +1366,7 @@ async fn atelier_files_become_events() {
         claude_home: tmp.path().join("claude"),
         idle_timeout: Duration::from_secs(600),
         auto_title: false,
+        shell: Some("/bin/sh".into()),
         spawn: Default::default(),
         token: Some("secret".into()),
     };
@@ -1464,6 +1469,7 @@ async fn tickets_view_follows_files_on_disk() {
         claude_home: tmp.path().join("claude"),
         idle_timeout: Duration::from_secs(600),
         auto_title: false,
+        shell: Some("/bin/sh".into()),
         spawn: Default::default(),
         token: Some("secret".into()),
     };
@@ -1743,4 +1749,107 @@ async fn file_read_stays_inside_the_root() {
     assert!(rpc_err(&mut c, "file.read", read("bin.dat")).await.contains("isn't a text file"));
     assert!(rpc_err(&mut c, "file.read", read("big.md")).await.contains("over 1024 KB"));
     app.supervisor.shutdown().await;
+}
+
+impl Client {
+    /// Read until terminal `term`'s output (binary frames) contains `needle`; returns all of it. Text frames go to
+    /// `seen` as usual.
+    async fn term_until(&mut self, term: u32, needle: &str) -> String {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let mut out = Vec::new();
+        loop {
+            let frame = tokio::time::timeout_at(deadline, self.ws.next())
+                .await
+                .unwrap_or_else(|_| panic!("timed out waiting for {needle:?}; got {:?}", String::from_utf8_lossy(&out)))
+                .unwrap()
+                .unwrap();
+            match frame {
+                Message::Binary(b) => {
+                    assert_eq!(u32::from_be_bytes(b[..4].try_into().unwrap()), term);
+                    out.extend_from_slice(&b[4..]);
+                    if String::from_utf8_lossy(&out).contains(needle) {
+                        return String::from_utf8_lossy(&out).into_owned();
+                    }
+                }
+                Message::Text(t) => self.seen.push(serde_json::from_str(&t).unwrap()),
+                _ => {}
+            }
+        }
+    }
+
+    /// Output bytes received within `wait`.
+    async fn term_drain(&mut self, wait: Duration) -> usize {
+        let mut n = 0;
+        while let Ok(Some(Ok(frame))) = tokio::time::timeout(wait, self.ws.next()).await {
+            if let Message::Binary(b) = frame {
+                n += b.len() - 4;
+            }
+        }
+        n
+    }
+}
+
+#[tokio::test]
+async fn terminals_run_a_shell_stream_with_credit_and_end() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    let (_app, addr) = boot(tmp.path(), Duration::from_secs(600)).await;
+    let mut c = Client::connect(addr, "secret").await;
+    let project = c.rpc("project.add", json!({"path": repo.to_str().unwrap()})).await["id"].clone();
+    c.send(json!({"t": "watch", "id": 9, "view": "terminals"})).await;
+    c.until(|m| m["t"] == "snapshot" && m["watch"] == 9 && m["rows"] == json!([])).await;
+
+    let term = c.rpc("terminal.open", json!({"project": project, "cols": 80, "rows": 24})).await["id"].as_u64().unwrap()
+        as u32;
+    let row = c.until(|m| m["t"] == "snapshot" && m["watch"] == 9 && m["rows"][0]["id"] == term).await;
+    assert_eq!(row["rows"][0]["title"], "sh");
+    assert_eq!(row["rows"][0]["busy"], false);
+
+    // Attaching sets the size and starts with a replay marker.
+    c.send(json!({"t": "term_attach", "term": term, "cols": 100, "rows": 30})).await;
+    c.send(json!({"t": "term_input", "term": term, "data": "echo $((6*7)); stty size; pwd\r"})).await;
+    let out = c.term_until(term, "30 100").await;
+    assert!(out.contains("42"), "{out}");
+    let out = c.term_until(term, "repo").await;
+    assert!(out.contains("repo"), "{out}");
+    assert!(c.seen.iter().any(|m| m["t"] == "term_replay" && m["term"] == term));
+
+    // A flood stops at the window until the client acknowledges what it has drawn.
+    c.send(
+        json!({"t": "term_input", "term": term, "data": "head -c 3000000 /dev/zero | tr '\\\\0' x; echo; echo DONE\r"}),
+    )
+    .await;
+    let first = c.term_drain(Duration::from_millis(700)).await;
+    assert!(first > 0 && first <= 512 * 1024 + 4096, "sent {first} bytes without acks");
+    c.send(json!({"t": "term_ack", "term": term, "bytes": 1u64 << 40})).await;
+    c.term_until(term, "DONE").await;
+
+    // Another client attaching later is replayed what the server still holds.
+    let mut d = Client::connect(addr, "secret").await;
+    d.send(json!({"t": "term_attach", "term": term, "cols": 100, "rows": 30})).await;
+    d.term_until(term, "DONE").await;
+
+    // The shell exiting ends the terminal for everyone attached, and the list.
+    let mark = c.seen.len();
+    c.send(json!({"t": "term_input", "term": term, "data": "exit 3\r"})).await;
+    let exit = c.until(|m| m["t"] == "term_exit" && m["term"] == term).await;
+    assert_eq!(exit["code"], 3);
+    d.until(|m| m["t"] == "term_exit" && m["term"] == term).await;
+    c.until_after(mark, |m| m["t"] == "snapshot" && m["watch"] == 9 && m["rows"] == json!([])).await;
+
+    // Attaching to a terminal that's gone says so at once.
+    let mark = c.seen.len();
+    c.send(json!({"t": "term_attach", "term": term, "cols": 80, "rows": 24})).await;
+    c.until_after(mark, |m| m["t"] == "term_exit" && m["term"] == term).await;
+
+    // terminal.close hangs up a shell, whatever it's doing.
+    let t2 = c.rpc("terminal.open", json!({"project": project, "cols": 80, "rows": 24})).await["id"].as_u64().unwrap();
+    c.send(json!({"t": "term_attach", "term": t2, "cols": 80, "rows": 24})).await;
+    c.send(json!({"t": "term_input", "term": t2, "data": "sleep 30\r"})).await;
+    c.until(|m| m["t"] == "snapshot" && m["watch"] == 9 && m["rows"][0]["busy"] == true).await;
+    let mark = c.seen.len();
+    c.rpc("terminal.close", json!({"term": t2})).await;
+    c.until_after(mark, |m| m["t"] == "term_exit" && m["term"] == t2).await;
+    c.until_after(mark, |m| m["t"] == "snapshot" && m["watch"] == 9 && m["rows"] == json!([])).await;
 }

@@ -4,6 +4,10 @@
 //! can't keep up and the outbox fills, the connection is closed; the client
 //! reconnects and resumes from its last seq. No unbounded buffering, no
 //! per-client queues growing in the server.
+//!
+//! Terminal output has its own small queue beside the outbox, which the writer drains only when the outbox is
+//! empty: a pump waits for room there (and for the client's acks) instead of overflowing anything, and a flood of
+//! output never delays events.
 
 use std::collections::{BTreeSet, HashMap};
 use std::net::IpAddr;
@@ -12,16 +16,22 @@ use std::sync::Arc;
 use anyhow::Result;
 use atelier_core::Seq;
 use atelier_core::stream::StreamFilter;
-use atelier_proto::{ClientMsg, PROTOCOL, RpcId, ServerMsg, SubId, ViewName, WatchId};
+use atelier_proto::{ClientMsg, PROTOCOL, RpcId, ServerMsg, SubId, TermId, ViewName, WatchId};
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
 use futures::{SinkExt, StreamExt};
-use tokio::sync::{Notify, broadcast, mpsc};
+use tokio::sync::{Notify, broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
 
+use crate::terminal::Term;
 use crate::{App, rpc, views};
 
 const OUTBOX: usize = 1024;
 const PAGE: usize = 500;
+/// Terminal frames queued for the socket: enough to keep it busy, few enough that acks steer the flow.
+const TERM_QUEUE: usize = 4;
+/// Output bytes a client may have outstanding (sent, not yet drawn) per terminal.
+const TERM_WINDOW: u64 = 512 * 1024;
+const TERM_FRAME: usize = 64 * 1024;
 
 #[derive(Clone)]
 struct Outbox {
@@ -50,10 +60,19 @@ pub async fn connection(app: App, socket: WebSocket, peer: Option<IpAddr>) {
     let (mut sink, mut incoming) = socket.split();
     let (tx, mut rx) = mpsc::channel::<Utf8Bytes>(OUTBOX);
     let out = Outbox { tx, overflow: Arc::new(Notify::new()) };
+    let (term_tx, mut term_rx) = mpsc::channel::<Message>(TERM_QUEUE);
 
     let writer = tokio::spawn(async move {
-        while let Some(text) = rx.recv().await {
-            if sink.send(Message::Text(text)).await.is_err() {
+        loop {
+            let msg = tokio::select! {
+                biased;
+                t = rx.recv() => match t {
+                    Some(text) => Message::Text(text),
+                    None => break,
+                },
+                Some(m) = term_rx.recv() => m,
+            };
+            if sink.send(msg).await.is_err() {
                 break;
             }
         }
@@ -102,6 +121,8 @@ pub async fn connection(app: App, socket: WebSocket, peer: Option<IpAddr>) {
 
     let mut subs: HashMap<SubId, JoinHandle<()>> = HashMap::new();
     let mut watches: HashMap<WatchId, JoinHandle<()>> = HashMap::new();
+    // Each attached terminal's pump, and where to tell it what the client has drawn.
+    let mut terms: HashMap<TermId, (JoinHandle<()>, watch::Sender<u64>)> = HashMap::new();
     let overflow = out.overflow.clone();
     let mut stopping = app.stopping.subscribe();
 
@@ -149,7 +170,11 @@ pub async fn connection(app: App, socket: WebSocket, peer: Option<IpAddr>) {
                 }
             }
             ClientMsg::Watch { id, view, scope } => {
-                let task = tokio::spawn(run_watch(app.clone(), out.clone(), id, view, scope));
+                let task = if view == ViewName::Terminals {
+                    tokio::spawn(run_terminals_watch(app.clone(), out.clone(), id))
+                } else {
+                    tokio::spawn(run_watch(app.clone(), out.clone(), id, view, scope))
+                };
                 if let Some(old) = watches.insert(id, task) {
                     old.abort();
                 }
@@ -157,6 +182,35 @@ pub async fn connection(app: App, socket: WebSocket, peer: Option<IpAddr>) {
             ClientMsg::Unwatch { id } => {
                 if let Some(t) = watches.remove(&id) {
                     t.abort();
+                }
+            }
+            ClientMsg::TermAttach { term, cols, rows } => {
+                let Some(t) = app.terminals.get(term) else {
+                    // Gone while the client was away: say so, or it waits on it forever.
+                    let _ = term_tx.try_send(json_frame(&ServerMsg::TermExit { term, code: None }));
+                    continue;
+                };
+                t.resize(cols, rows);
+                let (acked, acks) = watch::channel(0);
+                let pump = tokio::spawn(pump(t, term_tx.clone(), acks));
+                if let Some((old, _)) = terms.insert(term, (pump, acked)) {
+                    old.abort();
+                }
+            }
+            ClientMsg::TermDetach { term } => {
+                if let Some((t, _)) = terms.remove(&term) {
+                    t.abort();
+                }
+            }
+            ClientMsg::TermInput { term, data } => app.terminals.write(term, data.into_bytes()),
+            ClientMsg::TermResize { term, cols, rows } => {
+                if let Some(t) = app.terminals.get(term) {
+                    t.resize(cols, rows);
+                }
+            }
+            ClientMsg::TermAck { term, bytes } => {
+                if let Some((_, acked)) = terms.get(&term) {
+                    acked.send_replace(bytes);
                 }
             }
             ClientMsg::Rpc { id, call } => {
@@ -172,7 +226,7 @@ pub async fn connection(app: App, socket: WebSocket, peer: Option<IpAddr>) {
         }
     }
 
-    for t in subs.into_values().chain(watches.into_values()) {
+    for t in subs.into_values().chain(watches.into_values()).chain(terms.into_values().map(|(t, _)| t)) {
         t.abort();
     }
     finish(out, writer).await;
@@ -308,4 +362,70 @@ async fn send_snapshot(app: &App, out: &Outbox, id: WatchId, view: ViewName, sco
             false
         }
     }
+}
+
+/// The whole list on every change: there are only ever a handful of terminals.
+async fn run_terminals_watch(app: App, out: Outbox, id: WatchId) {
+    let mut changed = app.terminals.subscribe();
+    loop {
+        changed.borrow_and_update();
+        let rows = app.terminals.list().into_iter().map(|r| serde_json::to_value(r).expect("rows serialize")).collect();
+        if !out.send(&ServerMsg::Snapshot { watch: id, rows }) || changed.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Streams one terminal to one client: a replay of what the ring holds, then live output, never more than
+/// [`TERM_WINDOW`] ahead of what the client says it has drawn. Ends after the exit, or when the connection does.
+async fn pump(term: Arc<Term>, tx: mpsc::Sender<Message>, mut acked: watch::Receiver<u64>) {
+    let id = term.id;
+    let mut output = term.output();
+    let mut pos = term.replay_start();
+    let mut sent: u64 = 0;
+    if tx.send(json_frame(&ServerMsg::TermReplay { term: id })).await.is_err() {
+        return;
+    }
+    loop {
+        let unacked = sent.saturating_sub(*acked.borrow_and_update());
+        if unacked >= TERM_WINDOW {
+            if acked.changed().await.is_err() {
+                return;
+            }
+            continue;
+        }
+        // Read the state before the bytes: if it says done, every byte is already in the ring.
+        let state = *output.borrow_and_update();
+        let (from, bytes) = term.read(pos, TERM_FRAME.min((TERM_WINDOW - unacked) as usize));
+        if from != pos {
+            // The client fell a whole ring behind. It can't have what was dropped; start it afresh.
+            pos = term.replay_start();
+            if tx.send(json_frame(&ServerMsg::TermReplay { term: id })).await.is_err() {
+                return;
+            }
+            continue;
+        }
+        if bytes.is_empty() {
+            if state.done {
+                let _ = tx.send(json_frame(&ServerMsg::TermExit { term: id, code: state.code })).await;
+                return;
+            }
+            if output.changed().await.is_err() {
+                return;
+            }
+            continue;
+        }
+        pos += bytes.len() as u64;
+        sent += bytes.len() as u64;
+        let mut frame = Vec::with_capacity(4 + bytes.len());
+        frame.extend_from_slice(&id.to_be_bytes());
+        frame.extend_from_slice(&bytes);
+        if tx.send(Message::Binary(frame.into())).await.is_err() {
+            return;
+        }
+    }
+}
+
+fn json_frame(msg: &ServerMsg) -> Message {
+    Message::Text(serde_json::to_string(msg).expect("server messages serialize").into())
 }

@@ -3,6 +3,7 @@ import type { LimitWindow } from "../gen/LimitWindow";
 import { resetsAt } from "../lib/time";
 import { useApp } from "./context";
 import { connLabel, Settings } from "./Settings";
+import { TerminalToggle } from "./TerminalDrawer";
 
 /** Utilization from which a limit turns red: it needs attention, not a glance. */
 const NEAR_LIMIT = 0.8;
@@ -26,6 +27,7 @@ export function Footer() {
         <Limit label="7d" w={limits()?.seven_day ?? null} />
       </div>
       <div class="foot-r">
+        <TerminalToggle />
         <span class="conn">
           <i class={`conn-dot ${conn.state()}`} />
           <span>{connLabel(conn)}</span>

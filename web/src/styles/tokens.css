@@ -33,6 +33,26 @@
   --list-w: 300px;
   --panel-w: 340px;
   --measure: 72ch;
+
+  /* Terminal ANSI palette: the same inks, a shade further apart so sixteen
+     colours stay tellable on parchment. Only terminals use these. */
+  --t-selection: color-mix(in oklab, var(--gold) 28%, transparent);
+  --t-black: #1f1b16;
+  --t-red: #8e3322;
+  --t-green: #46684a;
+  --t-yellow: #8a6420;
+  --t-blue: #30506f;
+  --t-magenta: #74405f;
+  --t-cyan: #2c6464;
+  --t-white: #a49a87;
+  --t-bright-black: #6b6255;
+  --t-bright-red: #ad4a33;
+  --t-bright-green: #5a8460;
+  --t-bright-yellow: #a98232;
+  --t-bright-blue: #47709a;
+  --t-bright-magenta: #925579;
+  --t-bright-cyan: #3d8080;
+  --t-bright-white: #cfc6b4;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -49,6 +69,22 @@
     --green: #93b48d;
     --blue: #93aecb;
     --gold: #d6b061;
+    --t-black: #2b2721;
+    --t-red: #d47b64;
+    --t-green: #93b48d;
+    --t-yellow: #d6b061;
+    --t-blue: #93aecb;
+    --t-magenta: #c29ab4;
+    --t-cyan: #8dbcb2;
+    --t-white: #cbc1aa;
+    --t-bright-black: #7f7462;
+    --t-bright-red: #e6997f;
+    --t-bright-green: #b1cfaa;
+    --t-bright-yellow: #e9c986;
+    --t-bright-blue: #b5cae0;
+    --t-bright-magenta: #d9b7cd;
+    --t-bright-cyan: #acd5cc;
+    --t-bright-white: #f3ead6;
   }
 }
 
@@ -65,4 +101,20 @@
   --green: #93b48d;
   --blue: #93aecb;
   --gold: #d6b061;
+  --t-black: #2b2721;
+  --t-red: #d47b64;
+  --t-green: #93b48d;
+  --t-yellow: #d6b061;
+  --t-blue: #93aecb;
+  --t-magenta: #c29ab4;
+  --t-cyan: #8dbcb2;
+  --t-white: #cbc1aa;
+  --t-bright-black: #7f7462;
+  --t-bright-red: #e6997f;
+  --t-bright-green: #b1cfaa;
+  --t-bright-yellow: #e9c986;
+  --t-bright-blue: #b5cae0;
+  --t-bright-magenta: #d9b7cd;
+  --t-bright-cyan: #acd5cc;
+  --t-bright-white: #f3ead6;
 }

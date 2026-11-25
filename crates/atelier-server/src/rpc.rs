@@ -56,6 +56,7 @@ pub async fn handle(app: &App, actor: Actor, cause: Option<Seq>, call: Call) -> 
             if live.iter().any(|s| s.alive) {
                 bail!("{} has running agents; stop them first", p.name);
             }
+            app.terminals.close_project(&p.id);
             app.store.append_one(event(stream::GLOBAL, &actor, cause, &ProjectRemoved { id: p.id })).await?;
             Ok(Value::Null)
         }
@@ -209,6 +210,8 @@ pub async fn handle(app: &App, actor: Actor, cause: Option<Seq>, call: Call) -> 
             let _archive = ARCHIVE_LOCK.lock().await;
             let s = session_row(app, &session).await?;
             app.supervisor.stop(&s.id);
+            // Before the worktree goes: shells mustn't be left standing in a deleted directory.
+            app.terminals.close_session(&s.id);
             app.store.append_one(event(&s.stream, &actor, cause, &SessionArchived {})).await?;
             let mut result = Archived { removed: false, kept: None };
             if !s.archived {
@@ -302,6 +305,27 @@ pub async fn handle(app: &App, actor: Actor, cause: Option<Seq>, call: Call) -> 
         }
         Call::BoardUpdate { project, config } => {
             board_update(app, &actor, &project, &config).await?;
+            Ok(Value::Null)
+        }
+        Call::TerminalOpen { project, session, cols, rows } => {
+            let p = project_row(app, project.as_str()).await?;
+            let cwd = match &session {
+                None => p.path,
+                Some(id) => {
+                    let s = session_row(app, id).await?;
+                    if s.project.as_str() != p.id.as_str() {
+                        bail!("{} is in another project", s.title);
+                    }
+                    if s.archived {
+                        bail!("{} is archived", s.title);
+                    }
+                    s.workspace.path
+                }
+            };
+            Ok(json!({ "id": app.terminals.open(p.id, session, cwd, cols, rows)? }))
+        }
+        Call::TerminalClose { term } => {
+            app.terminals.close(term)?;
             Ok(Value::Null)
         }
     }

@@ -30,4 +30,4 @@ hidden?: boolean, } } | { "method": "fs.suggest", "params": Record<symbol, never
 /**
  * Sessions to return (default 30, at most 100).
  */
-limit?: number, } };
+limit?: number, } } | { "method": "terminal.open", "params": { project: ProjectId, session?: SessionId, cols: number, rows: number, } } | { "method": "terminal.close", "params": { term: number, } };

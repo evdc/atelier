@@ -27,6 +27,8 @@ pub struct Config {
     pub idle_timeout: Duration,
     /// Ask the agent for a title after each session's first turn. `ATELIER_AUTO_TITLE=0` turns it off.
     pub auto_title: bool,
+    /// The shell terminals run. `ATELIER_SHELL`, default `$SHELL`, then the account's login shell.
+    pub shell: Option<PathBuf>,
     /// How far and wide agents may spawn sessions.
     pub spawn: SpawnLimits,
     /// Shared secret clients present in `hello`. Generated on first run and
@@ -103,6 +105,7 @@ impl Config {
             claude_bin,
             claude_home,
             auto_title,
+            shell: std::env::var_os("ATELIER_SHELL").filter(|s| !s.is_empty()).map(PathBuf::from),
             spawn,
             idle_timeout: Duration::from_secs(idle_secs),
             token,

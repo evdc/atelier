@@ -1,0 +1,187 @@
+/* ── terminal drawer ───────────────────────────────────────────────────── */
+.term {
+  flex: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: calc(100% - 160px);
+  border-top: 1px solid var(--ink);
+  background: var(--card);
+}
+.term-resize {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -4px;
+  height: 7px;
+  cursor: row-resize;
+  z-index: 3;
+  touch-action: none;
+}
+.term-resize:hover,
+.term-resize.drag,
+.term-resize:focus-visible {
+  background: linear-gradient(to bottom, transparent 3px, var(--hair) 3px, var(--hair) 4px, transparent 4px);
+  outline: none;
+}
+.term-h {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  height: 30px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+  font: 11px var(--f-mono);
+  color: var(--ink-3);
+}
+.term-tabs {
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.term-tab {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 4px 0 11px;
+  border-right: 1px solid var(--line);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+.term-tab:hover {
+  color: var(--ink-2);
+}
+/* The tab in front opens onto the terminal: same ground, no rule between. */
+.term-tab[aria-selected="true"] {
+  background: var(--card);
+  color: var(--ink);
+  margin-bottom: -1px;
+}
+.term-tab .st {
+  width: 6px;
+  height: 6px;
+}
+.term-x-btn {
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink-3);
+  padding: 0 5px;
+  cursor: pointer;
+  visibility: hidden;
+}
+.term-tab:hover .term-x-btn,
+.term-tab[aria-selected="true"] .term-x-btn,
+.term-x-btn:focus-visible {
+  visibility: visible;
+}
+.term-x-btn:hover {
+  color: var(--ink);
+}
+.term-x-btn.armed {
+  visibility: visible;
+  color: var(--red);
+}
+.term-new {
+  border: 0;
+  background: none;
+  font: 15px/1 var(--f-ui);
+  color: var(--ink-3);
+  padding: 0 11px;
+  cursor: pointer;
+}
+.term-new:hover {
+  color: var(--ink);
+}
+.term-err {
+  align-self: center;
+  margin-left: 10px;
+  min-width: 0;
+  color: var(--red);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.term-where {
+  align-self: center;
+  margin-left: auto;
+  padding-left: 12px;
+  letter-spacing: 0.06em;
+}
+.term-hide.btn {
+  align-self: center;
+  margin: 0 8px 0 10px;
+  padding: 1px 8px;
+  font-size: 11.5px;
+}
+.term-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+/* What xterm opens into: inset so text doesn't touch the rules. Fit measures this box. */
+.term-x {
+  position: absolute;
+  inset: 6px 2px 2px 10px;
+}
+.term-x .xterm {
+  height: 100%;
+}
+/* xterm paints its viewport black, which shows below the last whole row; and hairlines, not shadows. */
+.term-x .xterm-viewport {
+  background-color: var(--card) !important;
+}
+.term-x .xterm-scrollable-element > .shadow {
+  display: none;
+}
+.term-x .xterm:focus,
+.term-x .xterm-helper-textarea:focus {
+  outline: none;
+}
+.term-empty {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font: 11px var(--f-mono);
+}
+
+/* The footer's toggle. */
+.foot .term-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.foot .term-toggle:hover,
+.foot .term-toggle[aria-pressed="true"] {
+  color: var(--ink);
+}
+.foot .term-toggle .st {
+  width: 6px;
+  height: 6px;
+}
+
+@media (max-width: 760px) {
+  /* No dragging on a phone: a fixed share of the screen, above the keyboard. */
+  .term {
+    height: 45% !important;
+  }
+  .term-resize,
+  .term-where {
+    display: none;
+  }
+  .term-x-btn {
+    visibility: visible;
+  }
+}

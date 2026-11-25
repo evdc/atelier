@@ -71,7 +71,37 @@ pub enum ClientMsg {
         id: RpcId,
         call: Call,
     },
+    /// Stream a terminal's output to this connection: what the server still holds of it (a replay, preceded by
+    /// `term_replay`), then live, as binary frames. Also sets its size, so the last device to attach decides it.
+    TermAttach {
+        term: TermId,
+        cols: u16,
+        rows: u16,
+    },
+    TermDetach {
+        term: TermId,
+    },
+    /// Keystrokes and pastes, as the terminal emulator produced them.
+    TermInput {
+        term: TermId,
+        data: String,
+    },
+    TermResize {
+        term: TermId,
+        cols: u16,
+        rows: u16,
+    },
+    /// How many output bytes of this attachment the client has drawn, in all. The server keeps at most a window
+    /// of bytes unacknowledged, so a flood of output (`yes`, a huge `cat`) can't outrun the client.
+    TermAck {
+        term: TermId,
+        #[ts(type = "number")]
+        bytes: u64,
+    },
 }
+
+/// A live terminal on the server. Numbers rather than uuids: they prefix every binary output frame.
+pub type TermId = u32;
 
 /// Commands. Each is one method; the server replies with `result` or `error`.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -233,6 +263,21 @@ pub enum Call {
         #[ts(optional)]
         limit: Option<u32>,
     },
+    /// Start a shell on the server in the project checkout, or in `session`'s worktree. Terminals aren't
+    /// logged; they show in the `terminals` view and end when the shell exits, on `terminal.close`, when their
+    /// session is archived, or when the server stops. Result: `{ id }`.
+    #[serde(rename = "terminal.open")]
+    TerminalOpen {
+        project: ProjectId,
+        #[serde(default)]
+        #[ts(optional)]
+        session: Option<SessionId>,
+        cols: u16,
+        rows: u16,
+    },
+    /// Hang up a terminal's shell. Result: none.
+    #[serde(rename = "terminal.close")]
+    TerminalClose { term: TermId },
 }
 
 impl Call {
@@ -241,7 +286,12 @@ impl Call {
     pub fn agent_allowed(&self) -> bool {
         !matches!(
             self,
-            Call::ProjectRemove { .. } | Call::FsList { .. } | Call::FsSuggest {} | Call::BoardUpdate { .. }
+            Call::ProjectRemove { .. }
+                | Call::FsList { .. }
+                | Call::FsSuggest {}
+                | Call::BoardUpdate { .. }
+                | Call::TerminalOpen { .. }
+                | Call::TerminalClose { .. }
         )
     }
 }
@@ -435,6 +485,18 @@ pub enum ServerMsg {
     Fatal {
         error: String,
     },
+    /// Clear the terminal: the output that follows starts afresh from what the server still holds. Sent on
+    /// attach, and if the client fell so far behind that output it hadn't drawn was dropped.
+    TermReplay {
+        term: TermId,
+    },
+    /// The shell exited; nothing more will come. (Output itself arrives as binary frames: the terminal id as a
+    /// big-endian u32, then the bytes.)
+    TermExit {
+        term: TermId,
+        #[ts(optional)]
+        code: Option<i32>,
+    },
 }
 
 // ─── views ──────────────────────────────────────────────────────────────────
@@ -457,6 +519,8 @@ pub enum ViewName {
     Doc,
     /// Rows: [`DocEntry`], the project's Markdown documents under `.atelier/` outside `tickets/`. Scope: project id.
     Docs,
+    /// Rows: [`TermRow`], every live terminal. Unscoped. Not a projection: terminals aren't in the log.
+    Terminals,
 }
 
 impl ViewName {
@@ -469,6 +533,7 @@ impl ViewName {
             ViewName::Board => "board",
             ViewName::Doc => "doc",
             ViewName::Docs => "docs",
+            ViewName::Terminals => "terminals",
         }
     }
 }
@@ -523,6 +588,24 @@ impl SessionStatus {
             _ => Self::Idle,
         }
     }
+}
+
+/// A live terminal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TermRow {
+    pub id: TermId,
+    pub project: ProjectId,
+    /// Whose worktree it runs in; none for the project checkout.
+    #[ts(optional)]
+    pub session: Option<SessionId>,
+    pub cwd: String,
+    /// The foreground program's name: the shell, or what it's running.
+    pub title: String,
+    /// Something other than the shell is in the foreground.
+    pub busy: bool,
+    #[ts(type = "number")]
+    pub created_at: i64,
 }
 
 /// One ticket file. Free-form strings throughout: which statuses exist is project configuration.

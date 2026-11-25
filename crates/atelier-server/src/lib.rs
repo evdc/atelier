@@ -21,6 +21,7 @@ pub mod spawn;
 pub mod supervisor;
 pub mod sync;
 pub mod tailnet;
+pub mod terminal;
 pub mod views;
 pub mod workspace;
 
@@ -53,6 +54,7 @@ pub struct App {
     pub import_lock: Arc<tokio::sync::Mutex<()>>,
     /// Serializes ingests of `.atelier/` files per project.
     pub file_locks: Arc<files::Locks>,
+    pub terminals: terminal::Terminals,
 }
 
 impl App {
@@ -70,6 +72,7 @@ impl App {
         supervisor.spawn_reaper(config.idle_timeout);
         let (stopping, _) = tokio::sync::watch::channel(false);
         let peers = Arc::new(tailnet::Tailscale::new(config.tailscale_bin.clone()));
+        let terminals = terminal::Terminals::new(config.shell.clone());
         let app = Self {
             config: Arc::new(config),
             store,
@@ -78,6 +81,7 @@ impl App {
             peers,
             import_lock: Default::default(),
             file_locks: Default::default(),
+            terminals,
         };
         files::start(&app).await?;
         Ok(app)

@@ -32,6 +32,20 @@ export interface SubHandler {
   eph?(kind: string, body: unknown, stream: string): void;
 }
 
+/** One attached terminal. Output arrives in order; `replay` means "clear, what follows starts afresh". */
+export interface TermHandler {
+  /** About to (re)attach: counting of drawn bytes for acks starts again from zero. */
+  attaching(): void;
+  data(bytes: Uint8Array): void;
+  replay(): void;
+  exit(code: number | null): void;
+}
+
+interface Term {
+  size: () => { cols: number; rows: number };
+  h: TermHandler;
+}
+
 export interface WatchHandler<Row> {
   snapshot(rows: Row[]): void;
   patch(upsert: Row[], remove: string[]): void;
@@ -68,6 +82,7 @@ export class Conn {
   private subs = new Map<number, Sub>();
   private watches = new Map<number, Watch>();
   private calls = new Map<number, Pending>();
+  private terms = new Map<number, Term>();
 
   constructor(private cfg: ServerConfig) {
     const [state, setState] = createSignal<ConnState>("connecting");
@@ -106,6 +121,38 @@ export class Conn {
     };
   }
 
+  /** Stream a server terminal, re-attaching (with a replay) after reconnects. `size` is read at each attach:
+   *  the last device to attach sets the terminal's size. */
+  attachTerm(term: number, size: () => { cols: number; rows: number }, h: TermHandler): () => void {
+    const t = { size, h };
+    this.terms.set(term, t);
+    if (this.state() === "open") this.sendAttach(term, t);
+    return () => {
+      if (this.terms.get(term) !== t) return;
+      this.terms.delete(term);
+      this.sendIfOpen({ t: "term_detach", term });
+    };
+  }
+
+  /** Keystrokes. Dropped while offline, like everything typed into a dead terminal. */
+  termInput(term: number, data: string) {
+    this.sendIfOpen({ t: "term_input", term, data });
+  }
+
+  termResize(term: number, cols: number, rows: number) {
+    this.sendIfOpen({ t: "term_resize", term, cols, rows });
+  }
+
+  /** `bytes`: output drawn since the last attach, in all. */
+  termAck(term: number, bytes: number) {
+    this.sendIfOpen({ t: "term_ack", term, bytes });
+  }
+
+  private sendAttach(term: number, t: Term) {
+    t.h.attaching();
+    this.send({ t: "term_attach", term, ...t.size() });
+  }
+
   /** Run a command. Rejects if offline: commands are never queued, so they
    *  can't fire unexpectedly later. */
   call<M extends Method>(method: M, params: Params<M>): Promise<unknown> {
@@ -121,11 +168,15 @@ export class Conn {
     clearTimeout(this.timer);
     this.setState("connecting");
     const ws = new WebSocket(this.cfg.url);
+    ws.binaryType = "arraybuffer";
     this.ws = ws;
     ws.onopen = () => {
       ws.send(JSON.stringify({ t: "hello", protocol: PROTOCOL, client: navigator.userAgent, token: this.cfg.token || undefined } satisfies ClientMsg));
     };
-    ws.onmessage = (e) => batch(() => this.receive(JSON.parse(e.data as string) as ServerMsg));
+    ws.onmessage = (e) => {
+      if (typeof e.data === "string") batch(() => this.receive(JSON.parse(e.data as string) as ServerMsg));
+      else this.termData(e.data as ArrayBuffer);
+    };
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.ws = null;
@@ -152,6 +203,7 @@ export class Conn {
         this.setState("open");
         for (const [id, s] of this.subs) this.send({ t: "sub", id, filter: s.filter, from: s.next });
         for (const [id, w] of this.watches) this.send({ t: "watch", id, view: w.view, scope: w.scope });
+        for (const [id, t] of this.terms) this.sendAttach(id, t);
         break;
       case "events": {
         const s = this.subs.get(m.sub);
@@ -181,12 +233,27 @@ export class Conn {
         else p?.reject(new Error(m.error));
         break;
       }
+      case "term_replay":
+        this.terms.get(m.term)?.h.replay();
+        break;
+      case "term_exit": {
+        const t = this.terms.get(m.term);
+        this.terms.delete(m.term);
+        t?.h.exit(m.code ?? null);
+        break;
+      }
       case "fatal":
         this.setError(m.error);
         this.setState("rejected");
         this.ws?.close();
         break;
     }
+  }
+
+  /** A terminal's output: its id as a big-endian u32, then the bytes. */
+  private termData(buf: ArrayBuffer) {
+    if (buf.byteLength < 4) return;
+    this.terms.get(new DataView(buf).getUint32(0))?.h.data(new Uint8Array(buf, 4));
   }
 
   private send(m: ClientMsg) {

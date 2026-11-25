@@ -19,6 +19,7 @@ anyhow.workspace = true
 axum.workspace = true
 dirs.workspace = true
 futures.workspace = true
+libc = "0.2"
 notify.workspace = true
 rusqlite.workspace = true
 serde.workspace = true

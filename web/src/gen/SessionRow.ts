@@ -29,4 +29,13 @@ parent: SessionId | null,
 /**
  * Background tasks (shells, monitors…) the agent has running. Its process is kept while there are any.
  */
-background: number, };
+background: number, 
+/**
+ * The ticket this session was started on.
+ */
+ticket: string | null, 
+/**
+ * Ticket-like ids (`AT-045`) the title, first prompt or branch mention, for sessions that predate `ticket`.
+ * Only a guess: the client keeps those that name a real ticket and shows them as "probably".
+ */
+ticket_guesses: Array<string>, };

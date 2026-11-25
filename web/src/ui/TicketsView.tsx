@@ -8,6 +8,7 @@ import { canOpenIn, openIn } from "../lib/openin";
 import { go, href, NARROW } from "../lib/router";
 import { createView } from "../lib/view";
 import { setTicketCount } from "../lib/tickets";
+import { groupByTicket } from "../lib/ticketSessions";
 import { useApp } from "./context";
 import { Column } from "./board/Column";
 import { BoardEditor } from "./board/BoardEditor";
@@ -17,11 +18,13 @@ const TicketDetails = lazy(() => import("./TicketDetails").then((m) => ({ defaul
 
 /** The project's ticket board, with the open ticket's details beside it. Watches `tickets` and `board` only while open. */
 export function TicketsView(props: { project: string; ticket?: string }) {
-  const { conn, projects } = useApp();
+  const { conn, projects, sessions } = useApp();
   const project = () => projects.get(props.project);
   const tickets = createView<TicketRow>(conn, "tickets", props.project, () => 0, "key");
   const board = createView<BoardRow>(conn, "board", props.project, () => 0);
   const row = () => board.list()[0];
+  const ticketIds = createMemo(() => new Set(tickets.list().map((t) => t.id)));
+  const onTicket = createMemo(() => groupByTicket(sessions.list(), props.project, ticketIds()));
   const [pending, setPending] = createSignal<Pending>(new Map());
   const cols = createMemo(() => (row() ? columns(row()!.config, overlay(tickets.list(), pending())) : []));
   // Moves the rows have caught up with are done. Tracks `pending` and (inside settle) each row's status:
@@ -164,7 +167,7 @@ export function TicketsView(props: { project: string; ticket?: string }) {
           {/* Index, not For: `columns()` builds fresh objects on every change, and Index keeps each
               column's DOM, so only the cards that moved re-render. */}
           <Index each={cols()}>
-            {(c) => <Column col={c} collapsed={shut(c().title, c().collapsed)} onToggle={() => flip(c().title)} selected={ticketKey()} />}
+            {(c) => <Column col={c} collapsed={shut(c().title, c().collapsed)} onToggle={() => flip(c().title)} selected={ticketKey()} sessions={onTicket()} />}
           </Index>
         </div>
       </Show>
@@ -208,6 +211,8 @@ export function TicketsView(props: { project: string; ticket?: string }) {
                 onOpen={openTicket}
                 onClose={() => openTicket()}
                 onOpenEditor={openEditor()}
+                projectRow={project()}
+                on={onTicket().get(id) ?? []}
               />
             )}
           </Show>

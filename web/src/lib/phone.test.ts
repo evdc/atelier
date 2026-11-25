@@ -22,6 +22,8 @@ const row = (id: string, status: SessionRow["status"], updated_at: number, archi
   imported: false,
   parent: null,
   background: 0,
+  ticket: null,
+  ticket_guesses: [],
 });
 
 describe("waitingList", () => {

@@ -117,6 +117,9 @@ pub struct SessionCreated {
     /// The session that started this one (`spawn`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<SessionId>,
+    /// The ticket (its id) this session works on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<String>,
 }
 kind!(SessionCreated, "session.created");
 

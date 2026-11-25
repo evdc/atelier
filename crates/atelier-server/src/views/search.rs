@@ -376,6 +376,7 @@ mod tests {
                 origin: None,
                 started_at: None,
                 parent: None,
+                ticket: None,
             };
             self.push(&stream, SessionCreated::KIND, serde_json::to_value(created).unwrap());
             stream

@@ -48,6 +48,7 @@ async fn session(app: &App, project: &ProjectId, title: &str) -> SessionId {
         origin: None,
         started_at: None,
         parent: None,
+        ticket: None,
     };
     app.store.append_one(NewEvent::new(stream::session(project, &id), Actor::User, &created)).await.unwrap();
     id

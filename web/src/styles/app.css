@@ -1957,3 +1957,20 @@
   color: inherit;
   padding: 0 1px;
 }
+
+.bd-card .lights {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font: 11px var(--f-mono);
+  color: var(--ink-3);
+}
+.bd-card .light {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+}
+.bd-card .lights + .tag {
+  margin-left: 8px;
+}

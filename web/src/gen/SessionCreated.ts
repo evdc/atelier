@@ -18,4 +18,8 @@ started_at?: number | null,
 /**
  * The session that started this one (`spawn`).
  */
-parent?: SessionId | null, };
+parent?: SessionId | null, 
+/**
+ * The ticket (its id) this session works on.
+ */
+ticket?: string | null, };

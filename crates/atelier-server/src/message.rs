@@ -107,6 +107,8 @@ mod tests {
             imported: false,
             parent: None,
             background: 0,
+            ticket: None,
+            ticket_guesses: vec![],
         }
     }
 

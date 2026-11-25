@@ -1,10 +1,12 @@
 import { For, Show } from "solid-js";
 import type { TicketRow } from "../../gen/TicketRow";
+import { liveLights, type OnTicket } from "../../lib/ticketSessions";
 
 /** One ticket. `status` is shown only when the column holds several (the caller says so). Opening it and
  *  drag-and-drop wrap this; it doesn't know about them. */
-export function Card(props: { t: TicketRow; showStatus: boolean; selected?: boolean }) {
+export function Card(props: { t: TicketRow; showStatus: boolean; selected?: boolean; on?: OnTicket[] }) {
   const t = () => props.t;
+  const lights = () => liveLights(props.on);
   const meta = () => [t().size, t().area].filter(Boolean).join(" · ");
   return (
     <article class="bd-card" classList={{ sel: props.selected }} data-key={t().key} tabindex="0">
@@ -16,6 +18,18 @@ export function Card(props: { t: TicketRow; showStatus: boolean; selected?: bool
               ◆
             </span>
           )}
+        </Show>
+        <Show when={lights().length}>
+          <span class="lights" role="img" aria-label={lights().map((l) => `${l.n} ${l.cls}`).join(", ")}>
+            <For each={lights()}>
+              {(l) => (
+                <span class="light">
+                  <i class={`st ${l.cls}`} />
+                  {l.n > 1 ? l.n : ""}
+                </span>
+              )}
+            </For>
+          </span>
         </Show>
         <Show when={props.showStatus && t().status}>
           <span class="tag">{t().status}</span>

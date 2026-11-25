@@ -243,6 +243,7 @@ fn spawn_schema() -> Value {
             },
             "review": { "type": "string", "description": "\"self\" or a session id: start a read-only reviewer of that session's changes. `task` then adds what to look at, and is optional." },
             "model": { "type": "string" },
+            "ticket": { "type": "string", "description": "The id of the ticket (.atelier/tickets/<id>.md) this session works on." },
         },
     })
 }
@@ -254,6 +255,7 @@ struct SpawnArgs {
     workspace: Option<Value>,
     review: Option<String>,
     model: Option<String>,
+    ticket: Option<String>,
 }
 
 async fn spawn(app: &App, me: &SessionId, args: SpawnArgs) -> Result<String, ToolError> {
@@ -331,6 +333,7 @@ async fn spawn(app: &App, me: &SessionId, args: SpawnArgs) -> Result<String, Too
         model: args.model,
         from,
         parent: Some(me.clone()),
+        ticket: args.ticket,
     };
     let result = crate::rpc::handle(app, atelier_core::Actor::Agent(me.clone()), None, call).await?;
     let child: SessionId = result["id"].as_str().context("session.create returned no id")?.into();
@@ -561,6 +564,8 @@ mod tests {
             imported: false,
             parent: None,
             background: 0,
+            ticket: None,
+            ticket_guesses: vec![],
         }
     }
 

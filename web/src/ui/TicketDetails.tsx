@@ -1,10 +1,13 @@
 import { onCleanup, Show } from "solid-js";
+import type { ProjectRow } from "../gen/ProjectRow";
 import type { TicketRow } from "../gen/TicketRow";
+import type { OnTicket } from "../lib/ticketSessions";
 import { createDoc } from "../lib/doc";
 import { useApp } from "./context";
 import { EdgeSwipe } from "./EdgeSwipe";
 import { Doc } from "./doc/Doc";
 import { TicketHeader } from "./doc/TicketHeader";
+import { TicketSessions } from "./TicketSessions";
 
 /** One ticket's details: the header fields from its (already watched) row, the document from its own `doc` watch. */
 export function TicketDetails(props: {
@@ -19,6 +22,9 @@ export function TicketDetails(props: {
   onOpen: (id: string) => void;
   onClose: () => void;
   onOpenEditor?: (t: TicketRow) => void;
+  projectRow?: ProjectRow;
+  /** Sessions on this ticket, newest first. */
+  on: OnTicket[];
 }) {
   const { conn, sessions } = useApp();
   const path = `.atelier/tickets/${props.id}.md`;
@@ -61,6 +67,7 @@ export function TicketDetails(props: {
             handle={doc.handle}
             onTicket={props.onOpen}
             header={
+              <>
               <TicketHeader
                 t={props.ticket!}
                 doc={doc.row()!}
@@ -72,6 +79,10 @@ export function TicketDetails(props: {
                 onTicket={props.onOpen}
                 onOpenEditor={props.onOpenEditor && (() => props.onOpenEditor!(props.ticket!))}
               />
+              <Show when={props.projectRow}>
+                {(p) => <TicketSessions project={p()} ticket={props.ticket!} statuses={props.statuses} on={props.on} />}
+              </Show>
+              </>
             }
           />
         </Show>

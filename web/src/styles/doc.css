@@ -503,3 +503,37 @@
   content-visibility: auto;
   contain-intrinsic-size: auto 3em;
 }
+
+/* sessions on a ticket */
+.ts {
+  margin: 12px 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.ts-start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.ts-note {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.ts-move {
+  font-size: 12px;
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.ts-h {
+  margin: 12px 0 4px;
+  font: 500 11px var(--f-ui);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+/* a link inferred from the id appearing in the session, not recorded */
+.ts-list .probable .t {
+  font-style: italic;
+}

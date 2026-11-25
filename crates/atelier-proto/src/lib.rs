@@ -250,6 +250,19 @@ pub enum Call {
     /// server's home. Result: [`Suggestions`].
     #[serde(rename = "fs.suggest")]
     FsSuggest {},
+    /// Search sessions by what was said in them, across all projects or within `project`. A read: nothing is
+    /// logged. Result: `Vec<SearchHit>`, best first.
+    #[serde(rename = "search.query")]
+    SearchQuery {
+        q: String,
+        #[serde(default)]
+        #[ts(optional)]
+        project: Option<ProjectId>,
+        /// Sessions to return (default 30, at most 100).
+        #[serde(default)]
+        #[ts(optional)]
+        limit: Option<u32>,
+    },
     /// Start a shell on the server in the project checkout, or in `session`'s worktree. Terminals aren't
     /// logged; they show in the `terminals` view and end when the shell exits, on `terminal.close`, when their
     /// session is archived, or when the server stops. Result: `{ id }`.
@@ -307,6 +320,30 @@ pub struct FileText {
 #[ts(export)]
 pub struct FilePaths {
     pub paths: Vec<String>,
+}
+
+/// One session found by `search.query`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SearchHit {
+    pub session: SessionId,
+    pub project: ProjectId,
+    /// The session's current title.
+    pub title: String,
+    pub archived: bool,
+    #[ts(type = "number")]
+    pub updated_at: i64,
+    /// The best-matching event.
+    #[ts(type = "number")]
+    pub seq: Seq,
+    /// What matched there: `title`, `user`, `agent` or `tool`.
+    pub role: String,
+    /// Text around the match; `\u{2}` and `\u{3}` surround each matched term. Plain text, never HTML.
+    pub snippet: String,
+    /// Matching messages in this session (among the best 200 overall).
+    pub hits: u32,
+    /// Higher is better. Only comparable within one result list.
+    pub score: f64,
 }
 
 /// Result of `fs.list`. Directories only, capped at 500 entries.

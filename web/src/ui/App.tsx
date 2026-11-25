@@ -17,6 +17,7 @@ import { SessionsView } from "./SessionsView";
 import { TicketsView } from "./TicketsView";
 import { Footer } from "./Footer";
 import { Sidebar } from "./Sidebar";
+import { focusOnFind, SearchView } from "./Search";
 import { Tabs } from "./Tabs";
 import { TerminalDrawer } from "./TerminalDrawer";
 
@@ -30,6 +31,7 @@ export function App(props: { conn: Conn }) {
   const usage = createView<UsageRow>(props.conn, "usage", null, () => 0);
   const terminals = createView<TermRow>(props.conn, "terminals", null, (a, b) => a.id - b.id);
   onCleanup(trackViewport());
+  focusOnFind();
 
   // Notify once when a session starts needing you, and while it is not on screen.
   // The first snapshot only sets the baseline (see lib/attention.ts).
@@ -61,6 +63,11 @@ export function App(props: { conn: Conn }) {
     return r.name === "tickets" ? r : null;
   };
 
+  const searchRoute = () => {
+    const r = route();
+    return r.name === "search" ? r : null;
+  };
+
   const docRoute = () => {
     const r = route();
     return r.name === "doc" ? r : null;
@@ -68,6 +75,11 @@ export function App(props: { conn: Conn }) {
   const docsRoute = () => {
     const r = route();
     return r.name === "docs" ? r : null;
+  };
+
+  const inSession = () => {
+    const r = route();
+    return r.name === "sessions" && !!r.session;
   };
 
   return (
@@ -106,6 +118,7 @@ export function App(props: { conn: Conn }) {
                 </Show>
               )}
             </Match>
+            <Match when={searchRoute()}>{(r) => <SearchView q={r().q} project={r().project} />}</Match>
             <Match when={route().name === "waiting"}>
               <WaitingView />
             </Match>
@@ -119,7 +132,10 @@ export function App(props: { conn: Conn }) {
               <ProjectsView />
             </Match>
           </Switch>
-          <TerminalDrawer />
+          {/* A session's own view carries the terminal inside its column. */}
+          <Show when={!inSession()}>
+            <TerminalDrawer />
+          </Show>
         </main>
         <Footer />
         <Tabs />

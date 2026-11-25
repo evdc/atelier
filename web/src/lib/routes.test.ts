@@ -40,3 +40,19 @@ describe("doc routes", () => {
     expect(parse("#/p/p/doc/")).toEqual({ name: "docs", project: "p" });
   });
 });
+
+describe("search routes", () => {
+  it("round-trips a query, across projects or in one", () => {
+    const all = { name: "search", q: "wal checkpoint & co" } as const;
+    expect(href(all)).toBe("#/search?q=wal+checkpoint+%26+co");
+    expect(parse(href(all))).toEqual(all);
+    const scoped = { name: "search", q: "a/b?c", project: "p 1" } as const;
+    expect(parse(href(scoped))).toEqual(scoped);
+  });
+  it("an empty query is the bare screen", () => {
+    expect(href({ name: "search", q: "" })).toBe("#/search");
+    expect(href({ name: "search", q: "", project: "p" })).toBe("#/p/p/search");
+    expect(parse("#/search")).toEqual({ name: "search", q: "" });
+    expect(parse("#/p/p/search")).toEqual({ name: "search", q: "", project: "p" });
+  });
+});

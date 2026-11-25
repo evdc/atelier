@@ -121,14 +121,35 @@ function create(conn: Conn, id: number, onExit: () => void): Live {
 
   term.onData((d) => conn.termInput(id, d));
   term.onResize(({ cols, rows }) => conn.termResize(id, cols, rows));
-  // ⌘K clears, as in Terminal.app; everything else (⌘C/⌘V included) xterm already handles.
+  // ⌘K clears, as in Terminal.app. Copy and paste go through the clipboard API rather than relying on the host's
+  // Edit menu to fire native events at xterm's hidden textarea (the desktop webview doesn't always).
   term.attachCustomKeyEventHandler((e) => {
-    if (e.type === "keydown" && e.metaKey && e.key === "k") {
+    if (e.type !== "keydown") return true;
+    const key = e.key.toLowerCase();
+    const mac = e.metaKey && !e.ctrlKey && !e.altKey;
+    const other = e.ctrlKey && e.shiftKey && !e.metaKey && !e.altKey;
+    if (mac && key === "k") {
       term.clear();
+      return false;
+    }
+    // With nothing selected, ⌃C must still reach the shell as an interrupt, so only the shifted form is claimed.
+    if ((mac || other) && key === "c" && term.hasSelection()) {
+      e.preventDefault();
+      void navigator.clipboard.writeText(term.getSelection()).catch(() => document.execCommand("copy"));
+      return false;
+    }
+    if ((mac || other) && key === "v") {
+      e.preventDefault();
+      void navigator.clipboard
+        .readText()
+        .then((t) => t && term.paste(t))
+        .catch(() => {});
       return false;
     }
     return true;
   });
+  // Right-click selects the word under the pointer, as in most terminals.
+  term.options.rightClickSelectsWord = true;
 
   const live: Live = { term, fit, el, detach, shown: 0 };
   lives.set(id, live);
@@ -169,7 +190,7 @@ function theme(): ITheme {
     foreground: v("--ink"),
     cursor: v("--ink"),
     cursorAccent: v("--card"),
-    selectionBackground: v("--t-selection"),
+    selectionBackground: rgba("--t-selection"),
     scrollbarSliderBackground: v("--line"),
     scrollbarSliderHoverBackground: v("--hair"),
     scrollbarSliderActiveBackground: v("--hair"),
@@ -179,6 +200,22 @@ function theme(): ITheme {
     t[`bright${c.charAt(0).toUpperCase()}${c.slice(1)}`] = v(`--t-bright-${c}`);
   }
   return t as ITheme;
+}
+
+/** xterm can't parse color-mix() or var(), which is what --t-selection is: let the browser resolve it, then read the pixel. */
+function rgba(name: string): string {
+  const probe = document.createElement("i");
+  probe.style.color = `var(${name})`;
+  document.body.append(probe);
+  const resolved = getComputedStyle(probe).color;
+  probe.remove();
+  const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  if (!ctx) return resolved;
+  ctx.clearRect(0, 0, 1, 1);
+  ctx.fillStyle = resolved;
+  ctx.fillRect(0, 0, 1, 1);
+  const [r = 0, g = 0, b = 0, a = 0] = ctx.getImageData(0, 0, 1, 1).data;
+  return `rgba(${r}, ${g}, ${b}, ${(a / 255).toFixed(3)})`;
 }
 
 function watchTheme() {

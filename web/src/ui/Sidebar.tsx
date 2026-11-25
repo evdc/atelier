@@ -3,11 +3,13 @@ import { href, route } from "../lib/router";
 import { ticketCount } from "../lib/tickets";
 import { sidebarOpen, toggleSidebar } from "../lib/layout";
 import { useApp } from "./context";
+import { SearchField } from "./Search";
 
 export function Sidebar() {
   const { projects } = useApp();
   const current = () => {
     const r = route();
+    if (r.name === "search") return r.project ?? null;
     return r.name === "sessions" || r.name === "tickets" || r.name === "docs" || r.name === "doc" ? r.project : null;
   };
   const project = () => (current() ? projects.get(current()!) : undefined);
@@ -27,6 +29,9 @@ export function Sidebar() {
         >
           {sidebarOpen() ? "‹" : "›"}
         </button>
+      </div>
+      <div class="side-search">
+        <SearchField project={current() ?? undefined} />
       </div>
       <nav>
         <a class="it" classList={{ on: route().name === "projects" }} href={href({ name: "projects" })}>

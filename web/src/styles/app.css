@@ -1889,3 +1889,71 @@
     display: none;
   }
 }
+
+/* ── search ────────────────────────────────────────────────────────────── */
+.side-search {
+  padding: 10px 8px 2px;
+}
+.side-off .side-search {
+  display: none;
+}
+.search-field {
+  width: 100%;
+  box-sizing: border-box;
+  font: 13px var(--f-ui);
+  appearance: none;
+}
+/* Escape clears it; the native clear button is foreign to the page. */
+.search-field::-webkit-search-cancel-button {
+  appearance: none;
+}
+.search-top {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+/* With the sidebar open, its field is the one you type in. */
+@media (min-width: 761px) {
+  .app:not(.side-off) .search-top,
+  .narrow-only {
+    display: none;
+  }
+}
+.search-note {
+  padding: 16px 14px;
+  font-size: 13px;
+}
+.search-note.err {
+  color: var(--red);
+}
+.row.hit {
+  contain-intrinsic-size: auto 78px;
+}
+.row.hit:focus-visible {
+  outline: none;
+  background: var(--wash);
+  box-shadow: inset 2px 0 0 var(--ink);
+}
+.row.hit .snip {
+  grid-column: 2 / -1;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.row.hit .who {
+  font: 10.5px var(--f-mono);
+  color: var(--ink-3);
+  margin-right: 6px;
+}
+.row.hit .m:empty {
+  display: none;
+}
+.row.hit mark {
+  background: color-mix(in oklab, var(--gold) 24%, transparent);
+  color: inherit;
+  padding: 0 1px;
+}

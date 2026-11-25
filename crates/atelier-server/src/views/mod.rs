@@ -12,6 +12,7 @@ pub mod doc;
 pub mod files;
 pub mod frontmatter;
 pub mod projects;
+pub mod search;
 pub mod sessions;
 pub mod text;
 pub mod tickets;
@@ -32,6 +33,7 @@ pub fn projections() -> Vec<Box<dyn Projection>> {
         Box::new(files::Files),
         Box::new(tickets::Tickets),
         Box::new(board::Board),
+        Box::new(search::Search),
     ]
 }
 

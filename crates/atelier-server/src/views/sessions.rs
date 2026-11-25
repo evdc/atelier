@@ -33,7 +33,7 @@ impl Projection for Sessions {
         "sessions"
     }
     fn version(&self) -> u32 {
-        8
+        9
     }
     fn migrate(&self, db: &Connection) -> rusqlite::Result<()> {
         db.execute_batch(
@@ -60,7 +60,10 @@ impl Projection for Sessions {
                 parent     TEXT,
                 -- Hops of the latest input (0 for a person's message): what a `send` from this session counts from.
                 last_input_hops INTEGER NOT NULL DEFAULT 0,
-                background INTEGER NOT NULL DEFAULT 0
+                background INTEGER NOT NULL DEFAULT 0,
+                ticket     TEXT,
+                -- Space-separated ticket-like ids named by the title, branch and first prompt (see `guesses`).
+                ticket_guesses TEXT NOT NULL DEFAULT ''
              ) STRICT;
              -- One row per imported history file; `offset` is how far into it the log has seen.
              CREATE TABLE IF NOT EXISTS imports (
@@ -120,8 +123,8 @@ impl Projection for Sessions {
             db.execute(
                 "INSERT OR IGNORE INTO sessions
                    (id, project, stream, title, agent, workspace, model, native_id, imported, status,
-                    created_at, updated_at, parent)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?9, ?10, 'idle', ?8, ?8, ?11)",
+                    created_at, updated_at, parent, ticket, ticket_guesses)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?9, ?10, 'idle', ?8, ?8, ?11, ?12, ?13)",
                 params![
                     id,
                     project.as_str(),
@@ -133,13 +136,19 @@ impl Projection for Sessions {
                     at,
                     native_id,
                     imported,
-                    s.parent.as_ref().map(|p| p.as_str())
+                    s.parent.as_ref().map(|p| p.as_str()),
+                    s.ticket,
+                    if s.ticket.is_some() {
+                        String::new()
+                    } else {
+                        guesses([s.title.as_str(), s.workspace.branch.as_deref().unwrap_or_default()]).join(" ")
+                    },
                 ],
             )?;
         } else {
-            let Some((status, pending)) = db
-                .query_row("SELECT status, pending FROM sessions WHERE id = ?1", [id], |r| {
-                    Ok((SessionStatus::parse(&r.get::<_, String>(0)?), r.get::<_, u32>(1)?))
+            let Some((status, pending, turns)) = db
+                .query_row("SELECT status, pending, turns FROM sessions WHERE id = ?1", [id], |r| {
+                    Ok((SessionStatus::parse(&r.get::<_, String>(0)?), r.get::<_, u32>(1)?, r.get::<_, u32>(2)?))
                 })
                 .optional()?
             else {
@@ -157,7 +166,25 @@ impl Projection for Sessions {
             };
             use SessionStatus::*;
 
-            if parse::<UserMessage>(ev).is_some() {
+            if let Some(m) = parse::<UserMessage>(ev) {
+                // The first prompt may name the ticket too; only for sessions that weren't started on one.
+                if turns == 0 {
+                    let found: Option<(Option<String>, String)> = db
+                        .query_row("SELECT ticket, ticket_guesses FROM sessions WHERE id = ?1", [id], |r| {
+                            Ok((r.get(0)?, r.get(1)?))
+                        })
+                        .optional()?;
+                    if let Some((None, known)) = found {
+                        let mut all: Vec<String> = known.split_whitespace().map(str::to_owned).collect();
+                        for g in guesses([m.text.as_str()]) {
+                            if !all.contains(&g) {
+                                all.push(g);
+                            }
+                        }
+                        all.truncate(MAX_GUESSES);
+                        set("ticket_guesses = ?1", &[&all.join(" ")])?;
+                    }
+                }
                 set("status = ?1, last_input_hops = 0", &[&Running.as_str()])?;
             } else if parse::<TurnStarted>(ev).is_some() {
                 // A turn a message started is already running; only a turn the agent began itself changes it.
@@ -219,8 +246,41 @@ impl Projection for Sessions {
     }
 }
 
+const MAX_GUESSES: usize = 8;
+
+/// Ticket-like ids (`AT-045`: 2–6 letters, a dash, digits) in `texts`, upper-cased, in order, without repeats.
+/// Case-insensitive because branch names are lower-cased slugs. Over-matches (`utf-8`) on purpose: the client
+/// keeps only the ones that name a real ticket, which the projection can't know.
+fn guesses<'a>(texts: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for text in texts {
+        let b = text.as_bytes();
+        let mut i = 0;
+        while i < b.len() {
+            if !b[i].is_ascii_alphabetic() || (i > 0 && b[i - 1].is_ascii_alphanumeric()) {
+                i += 1;
+                continue;
+            }
+            let letters = b[i..].iter().take_while(|c| c.is_ascii_alphabetic()).count();
+            let dash = i + letters;
+            let digits = b.get(dash + 1..).map_or(0, |r| r.iter().take_while(|c| c.is_ascii_digit()).count());
+            let end = dash + 1 + digits;
+            let bounded = !b.get(end).is_some_and(|c| c.is_ascii_alphanumeric());
+            if (2..=6).contains(&letters) && b.get(dash) == Some(&b'-') && digits > 0 && bounded {
+                let id = text[i..end].to_ascii_uppercase();
+                if !out.contains(&id) && out.len() < MAX_GUESSES {
+                    out.push(id);
+                }
+            }
+            i += letters.max(1);
+        }
+    }
+    out
+}
+
 const SELECT: &str = "SELECT id, project, stream, title, agent, workspace, model, status, alive, pending,
-                             turns, cost_usd, created_at, updated_at, archived, imported, parent, background
+                             turns, cost_usd, created_at, updated_at, archived, imported, parent, background, ticket,
+                             ticket_guesses
                       FROM sessions";
 
 pub fn list(c: &Connection, project: Option<&str>) -> Result<Vec<SessionRow>> {
@@ -290,6 +350,8 @@ fn row(r: &Row) -> rusqlite::Result<SessionRow> {
         imported: r.get(15)?,
         parent: r.get::<_, Option<String>>(16)?.map(|p| p.as_str().into()),
         background: r.get(17)?,
+        ticket: r.get(18)?,
+        ticket_guesses: r.get::<_, String>(19)?.split_whitespace().map(str::to_owned).collect(),
     })
 }
 
@@ -332,9 +394,55 @@ mod tests {
             origin: None,
             started_at: None,
             parent: None,
+            ticket: None,
         };
         store.append_one(NewEvent::new(stream, Actor::Atelier, &created)).await.unwrap();
         (dir, store)
+    }
+
+    #[test]
+    fn guesses_find_ticket_ids_in_titles_slugs_and_prompts() {
+        assert_eq!(guesses(["Implement ticket AT-045."]), ["AT-045"]);
+        assert_eq!(guesses(["atelier/implement-ticket-at-045-157b35e4"]), ["AT-045"]);
+        assert_eq!(guesses(["fix AT-1 and at-22, not AT-4x or 7AT-3"]), ["AT-1", "AT-22"]);
+        assert!(guesses(["no ids here, just words-and-more"]).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_session_keeps_its_ticket_and_guesses_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("db"), super::super::projections()).unwrap();
+        let mk = |id: &str, title: &str, ticket: Option<&str>| SessionCreated {
+            id: id.into(),
+            project: "p1".into(),
+            title: title.into(),
+            agent: AgentKind::ClaudeCode,
+            workspace: Workspace {
+                mode: WorkspaceMode::Direct,
+                path: "/w".into(),
+                branch: None,
+                base: None,
+                from: None,
+                snapshot: None,
+            },
+            model: None,
+            origin: None,
+            started_at: None,
+            parent: None,
+            ticket: ticket.map(Into::into),
+        };
+        for c in [mk("a", "Work", Some("AT-001")), mk("b", "Old work on AT-002", None), mk("c", "Plain", None)] {
+            let stream = format!("p/p1/s/{}", c.id.as_str());
+            store.append_one(NewEvent::new(&stream, Actor::Atelier, &c)).await.unwrap();
+        }
+        let msg = UserMessage { text: "please do AT-003 first".into(), images: vec![] };
+        store.append_one(NewEvent::new("p/p1/s/c", Actor::User, &msg)).await.unwrap();
+        let get_ = async |id: &'static str| store.read(move |c| get(c, id)).await.unwrap().unwrap();
+        let a = get_("a").await;
+        assert_eq!((a.ticket.as_deref(), a.ticket_guesses.len()), (Some("AT-001"), 0));
+        let b = get_("b").await;
+        assert_eq!((b.ticket, b.ticket_guesses), (None, vec!["AT-002".to_owned()]));
+        assert_eq!(get_("c").await.ticket_guesses, ["AT-003"]);
     }
 
     #[tokio::test]

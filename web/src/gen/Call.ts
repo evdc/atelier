@@ -18,7 +18,11 @@ from?: SessionId,
 /**
  * The session starting this one (an agent's `spawn`). Subject to the spawn limits.
  */
-parent?: SessionId, } } | { "method": "session.send", "params": { session: SessionId, text: string, refs?: Array<number>, 
+parent?: SessionId, 
+/**
+ * The ticket (its id) this session works on.
+ */
+ticket?: string, } } | { "method": "session.send", "params": { session: SessionId, text: string, refs?: Array<number>, 
 /**
  * Pictures to show the agent. A person's only; an agent's are ignored.
  */

@@ -141,6 +141,10 @@ pub enum Call {
         #[serde(default)]
         #[ts(optional)]
         parent: Option<SessionId>,
+        /// The ticket (its id) this session works on.
+        #[serde(default)]
+        #[ts(optional)]
+        ticket: Option<String>,
     },
     /// Send a message; starts (or resumes) the agent process if needed.
     #[serde(rename = "session.send")]
@@ -665,6 +669,11 @@ pub struct SessionRow {
     pub parent: Option<SessionId>,
     /// Background tasks (shells, monitors…) the agent has running. Its process is kept while there are any.
     pub background: u32,
+    /// The ticket this session was started on.
+    pub ticket: Option<String>,
+    /// Ticket-like ids (`AT-045`) the title, first prompt or branch mention, for sessions that predate `ticket`.
+    /// Only a guess: the client keeps those that name a real ticket and shows them as "probably".
+    pub ticket_guesses: Vec<String>,
 }
 
 /// Subscription usage, from the latest `cc.rate_limit_event` per window across

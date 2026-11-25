@@ -60,7 +60,7 @@ pub async fn handle(app: &App, actor: Actor, cause: Option<Seq>, call: Call) -> 
             app.store.append_one(event(stream::GLOBAL, &actor, cause, &ProjectRemoved { id: p.id })).await?;
             Ok(Value::Null)
         }
-        Call::SessionCreate { project, prompt, workspace, title, model, from, parent } => {
+        Call::SessionCreate { project, prompt, workspace, title, model, from, parent, ticket } => {
             let p = project_row(app, project.as_str()).await?;
             if let Some(parent) = &parent {
                 let parent_row = session_row(app, parent).await?;
@@ -147,6 +147,7 @@ pub async fn handle(app: &App, actor: Actor, cause: Option<Seq>, call: Call) -> 
                 origin: None,
                 started_at: None,
                 parent,
+                ticket: ticket.filter(|t| !t.trim().is_empty()),
             };
             app.store.append_one(event(&s_stream, &actor, cause, &created)).await?;
             let s = session_row(app, &id).await?;

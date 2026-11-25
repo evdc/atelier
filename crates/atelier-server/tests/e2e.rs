@@ -154,13 +154,16 @@ async fn session_lifecycle_over_websocket() {
     // A session in a fresh worktree; the fake agent stops at a permission request.
     c.send(json!({"t": "watch", "id": 2, "view": "sessions", "scope": project})).await;
     c.until(|m| m["t"] == "snapshot" && m["watch"] == 2).await;
-    let created = c.rpc("session.create", json!({"project": project, "prompt": "Say hi\nthen list files"})).await;
+    let created = c
+        .rpc("session.create", json!({"project": project, "prompt": "Say hi\nthen list files", "ticket": "AT-045"}))
+        .await;
     let (sid, stream) = (created["id"].clone(), created["stream"].as_str().unwrap().to_owned());
 
     let row = c.until(|m| session_row_matches(m, |r| r["status"] == "waiting")).await;
     let row = &row["upsert"][0];
     assert_eq!(row["title"], "Say hi");
     assert_eq!(row["pending"], 1);
+    assert_eq!(row["ticket"], "AT-045");
     assert_eq!(row["workspace"]["mode"], "worktree");
     assert!(row["workspace"]["branch"].as_str().unwrap().starts_with("atelier/say-hi-"));
     assert!(Path::new(row["workspace"]["path"].as_str().unwrap()).join(".git").exists());

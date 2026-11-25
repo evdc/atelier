@@ -70,6 +70,11 @@ export function App(props: { conn: Conn }) {
     return r.name === "docs" ? r : null;
   };
 
+  const inSession = () => {
+    const r = route();
+    return r.name === "sessions" && !!r.session;
+  };
+
   return (
     <Ctx.Provider value={{ conn: props.conn, projects, sessions, usage, terminals }}>
       <div class="app" classList={{ "side-off": !sidebarOpen() }}>
@@ -119,7 +124,10 @@ export function App(props: { conn: Conn }) {
               <ProjectsView />
             </Match>
           </Switch>
-          <TerminalDrawer />
+          {/* A session's own view carries the terminal inside its column. */}
+          <Show when={!inSession()}>
+            <TerminalDrawer />
+          </Show>
         </main>
         <Footer />
         <Tabs />

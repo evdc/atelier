@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Atelier — the plate and the charter</title>
+<style>
+/* Companion to atelier-mockups.html. Same tokens, same rules: only the variables carry colour
+   (red = needs you, blue = running, green = done, gold = the agent / things to notice), hairlines not shadows,
+   the display face for headings only. Routing is :target; no script. */
+:root{
+  --paper:#efeadf; --paper-2:#e6dfcf; --card:#f7f3eb; --glow:#fbf8f0;
+  --ink:#1f1b16; --ink-2:#5b5348; --ink-3:#8c8272;
+  --red:#8e3322; --green:#46684a; --blue:#30506f; --gold:#98722a;
+  --hair:color-mix(in oklab,var(--ink) 55%,transparent);
+  --line:color-mix(in oklab,var(--ink) 17%,transparent);
+  --wash:color-mix(in oklab,var(--ink) 5%,transparent);
+  --f-display:"IM Fell English","Iowan Old Style",Georgia,serif;
+  --f-ui:"Source Serif 4","Iowan Old Style",Georgia,serif;
+  --f-mono:"Fragment Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --paper:#15130f; --paper-2:#1e1b16; --card:#1b1814; --glow:#3a3020;
+  --ink:#ebe2cd; --ink-2:#b4a990; --ink-3:#7f7462;
+  --red:#d47b64; --green:#93b48d; --blue:#93aecb; --gold:#d6b061; color-scheme:dark}}
+
+*,*::before,*::after{box-sizing:border-box}
+html{color-scheme:light dark}
+body{margin:0; background:var(--paper); color:var(--ink); font:400 15px/1.45 var(--f-ui)}
+a{color:inherit; text-decoration-color:var(--line); text-underline-offset:3px}
+a:hover{text-decoration-color:var(--red)}
+h1,h2,h3,h4{font-family:var(--f-display); font-weight:400; margin:0; line-height:1.15; text-wrap:balance}
+p{margin:0}
+code,.mono{font-family:var(--f-mono); font-size:.84em; font-variant-numeric:tabular-nums}
+.muted{color:var(--ink-2)} .faint{color:var(--ink-3)}
+.cap{font-size:11px; letter-spacing:.09em; text-transform:uppercase; color:var(--ink-2)}
+.wrap{padding-inline:16px; max-width:1500px; margin:0 auto}
+
+.head{display:grid; grid-template-columns:auto 1fr; gap:6px 22px; align-items:end; padding-block:22px 16px; border-bottom:1px solid var(--ink)}
+.emblem{grid-row:span 2; width:58px; height:58px; position:relative; border:1px solid var(--ink); overflow:hidden;
+  background:repeating-conic-gradient(from 0deg at 50% 100%,var(--hair) 0 .8deg,transparent .8deg 8deg),var(--card)}
+.emblem::after{content:""; position:absolute; left:16px; bottom:-14px; width:26px; height:26px; border-radius:50%; border:1px solid var(--ink); background:var(--glow)}
+.head h1{font-size:clamp(26px,3.4vw,38px)}
+.head p{color:var(--ink-2); max-width:84ch; font-size:15.5px}
+.steps{display:flex; overflow-x:auto; border-bottom:1px solid var(--line); margin-top:4px}
+.steps a{display:grid; padding:10px 18px 9px; text-decoration:none; border-bottom:2px solid transparent; min-width:max-content; color:var(--ink-2)}
+.steps a b{font:400 17px var(--f-display); color:var(--ink)}
+.steps a small{font:11.5px var(--f-mono); color:var(--ink-3)}
+.steps a:hover b{color:var(--red)}
+.doc:not(:has(.view:target)) .steps a[href="#v1"],
+.doc:has(#v1:target) .steps a[href="#v1"],.doc:has(#v2:target) .steps a[href="#v2"],.doc:has(#v3:target) .steps a[href="#v3"],
+.doc:has(#v4:target) .steps a[href="#v4"],.doc:has(#v5:target) .steps a[href="#v5"]{border-bottom-color:var(--red)}
+.doc:not(:has(.view:target)) .steps a[href="#v1"] b,
+.doc:has(#v1:target) .steps a[href="#v1"] b,.doc:has(#v2:target) .steps a[href="#v2"] b,.doc:has(#v3:target) .steps a[href="#v3"] b,
+.doc:has(#v4:target) .steps a[href="#v4"] b,.doc:has(#v5:target) .steps a[href="#v5"] b{color:var(--red)}
+
+.view{display:none; scroll-margin-top:300vh; padding-block:22px 64px}
+.view:target{display:block}
+main:not(:has(.view:target)) #v1{display:block}
+.stage{display:grid; grid-template-columns:minmax(0,1fr) 330px; gap:30px; align-items:start; isolation:isolate}
+@media (max-width:1000px){.stage{grid-template-columns:1fr}}
+
+.notes{display:grid; gap:18px; align-content:start}
+.notes .num{font:italic 46px/0.9 var(--f-display); color:var(--red)}
+.notes h2{font-size:26px}
+.notes .lede{font-size:15.5px; line-height:1.5}
+.notes h3{font:11px var(--f-ui); letter-spacing:.1em; text-transform:uppercase; color:var(--ink-2); border-bottom:1px solid var(--line); padding-bottom:5px; margin-bottom:8px}
+.notes ul{margin:0; padding:0 0 0 16px; display:grid; gap:6px; font-size:14px; color:var(--ink-2)}
+.notes ul li::marker{color:var(--ink-3)}
+.notes li b{color:var(--ink); font-weight:500}
+.next{font-size:14px; border-top:1px solid var(--ink); padding-top:10px}
+.next a{font-family:var(--f-display); font-size:17px}
+
+.win{border:1px solid var(--ink); background:var(--card); position:relative; min-width:0}
+.win::before{content:""; position:absolute; inset:0; translate:6px 6px; z-index:-1; background:repeating-linear-gradient(-45deg,var(--hair) 0 .6px,transparent .6px 3.2px)}
+.tb{height:34px; display:flex; align-items:center; gap:10px; padding:0 12px; border-bottom:1px solid var(--ink); background:var(--paper-2)}
+.tb .lights{display:flex; gap:6px}
+.tb .lights i{width:11px; height:11px; border-radius:50%; border:1px solid var(--ink-2)}
+.tb .ttl{flex:1; text-align:center; font-size:12.5px; color:var(--ink-2)}
+.tb .ttl b{color:var(--ink); font-weight:500}
+.tb .r{font:11px var(--f-mono); color:var(--ink-3)}
+.btn{display:inline-flex; align-items:center; gap:7px; font:500 12.5px var(--f-ui); padding:4px 10px; border:1px solid var(--ink); background:var(--card); color:var(--ink); white-space:nowrap}
+.btn.dark{background:var(--ink); color:var(--paper)}
+.btn.q{border-color:var(--line)}
+.btn kbd{font:10.5px var(--f-mono); color:var(--ink-3)}
+.btn.dark kbd{color:color-mix(in oklab,var(--paper) 65%,transparent)}
+.ref{display:inline; font:11.5px/1.9 var(--f-mono); padding:1px 5px; border:1px solid var(--line); background:var(--paper); white-space:nowrap}
+.ref::before{margin-right:4px; font-family:var(--f-ui); font-size:11px; color:var(--ink-3)}
+.ref.code::before{content:"⟨⟩"} .ref.tk::before{content:"#"} .ref.ss::before{content:"◌"} .ref.nt::before{content:"¶"} .ref.q::before{content:"?"}
+@keyframes pulse{50%{opacity:.3}}
+
+/* marks: one vocabulary across every surface */
+.mk{display:inline-block; width:8px; height:8px; border:1px solid var(--ink-3); border-radius:50%; flex:none}
+.mk.run{background:var(--blue); border-color:var(--blue); animation:pulse 1.6s infinite}
+.mk.wait{background:var(--red); border-color:var(--red); border-radius:0; rotate:45deg; scale:.9}
+.mk.prop{background:var(--green); border-color:var(--green); border-radius:0}
+.mk.stop{border-style:dashed}
+
+/* ───────── canvas primitives ───────── */
+.cv{position:relative; height:650px; overflow:hidden; isolation:isolate;
+  background:radial-gradient(circle,var(--line) 1px,transparent 1.3px) 0 0/22px 22px,var(--card)}
+.cv > svg{position:absolute; inset:0; width:100%; height:100%; pointer-events:none}
+.cv svg .ar{stroke:var(--ink); stroke-width:1.2; fill:none}
+.cv svg .hd{fill:var(--ink)}
+.cv svg .th{stroke:var(--ink-3); stroke-width:1; stroke-dasharray:1.5 3.5; fill:none}
+.cv svg .th.b{stroke:var(--blue)} .cv svg .th.g{stroke:var(--gold)}
+.cv svg .new{stroke:var(--green)} .cv svg .hd.new{fill:var(--green); stroke:none}
+.cv svg .gone{stroke:var(--red); stroke-dasharray:5 4}
+.cv svg text{font:10px var(--f-mono); fill:var(--ink-3)}
+.cv svg text.g{fill:var(--gold)} .cv svg text.r{fill:var(--red)} .cv svg text.gr{fill:var(--green)}
+.cv > *{position:absolute}
+.plate-t{left:58px; top:13px; display:grid; gap:1px}
+.plate-t b{font:400 21px var(--f-display)} .plate-t small{font:10.5px var(--f-mono); color:var(--ink-3)}
+.bx{width:140px; height:52px; border:1px solid var(--ink); background:var(--card); display:grid; place-content:center; text-align:center}
+.bx::before{content:""; position:absolute; inset:0; translate:4px 4px; z-index:-1; background:repeating-linear-gradient(-45deg,var(--hair) 0 .6px,transparent .6px 3px)}
+.bx b{font:400 15.5px/1.1 var(--f-display)} .bx small{font:10px var(--f-mono); color:var(--ink-3)}
+.bx.ext{border-style:dashed} .bx.ext::before{display:none}
+.bx .live{position:absolute; inset:-6px; border:1px solid var(--blue); animation:pulse 1.8s infinite}
+.bx.new{border-color:var(--green)} .bx.new b{color:var(--green)}
+.bx.gone{border:1px dashed var(--red); color:var(--ink-3)} .bx.gone b{text-decoration:line-through} .bx.gone::before{display:none}
+.bx.dim{border-color:var(--ink-3)} .bx.dim::before{opacity:.5}
+.cc{border:1px solid var(--ink); background:var(--card); font-size:12.5px}
+.cc .ch{display:flex; gap:8px; align-items:center; padding:4px 9px; border-bottom:1px solid var(--line); font:11px var(--f-mono); color:var(--ink-2); background:var(--paper)}
+.cc .ch .grow{flex:1}
+.cc .cb{padding:8px 10px; display:grid; gap:6px; line-height:1.45}
+.cl{font:11px/1.7 var(--f-mono); white-space:pre; padding:0 9px; display:grid; grid-template-columns:22px 1fr}
+.cl i{font-style:normal; color:var(--ink-3)}
+.cl.dr{background:color-mix(in oklab,var(--gold) 16%,transparent)}
+.cl .kw{color:var(--blue)}
+.cc .cf{padding:4px 9px; border-top:1px solid var(--line); font-size:11.5px; color:var(--gold); display:flex; gap:10px}
+.cc .cf u{color:var(--ink-2); text-decoration-color:var(--line); text-underline-offset:3px}
+.cc .who{font-size:11px; color:var(--ink-3)} .cc .who b{color:var(--ink); font-weight:500}
+.cc .who.ag b{color:var(--gold)}
+.cc .reply{border-top:1px solid var(--line); padding:5px 10px; font:italic 12px var(--f-ui); color:var(--ink-3); display:flex; gap:10px}
+.cc .reply u{font-style:normal; text-decoration-color:var(--line); text-underline-offset:3px; color:var(--ink-2)}
+.acts{display:flex; gap:8px; flex-wrap:wrap; align-items:center}
+.pin{width:19px; height:19px; border-radius:50%; background:var(--red); color:var(--paper); display:grid; place-items:center; font:500 10.5px var(--f-ui)}
+.selbox{border:1px dashed var(--red)}
+.pop{display:flex; border:1px solid var(--ink); background:var(--card); font-size:12px; white-space:nowrap}
+.pop span{padding:4px 9px; border-right:1px solid var(--line)} .pop span:last-child{border-right:0}
+.pop span:first-child{background:var(--ink); color:var(--paper)}
+.rail{left:12px; top:70px; display:grid; border:1px solid var(--ink); background:var(--card)}
+.rail span{width:30px; height:29px; display:grid; place-items:center; border-bottom:1px solid var(--line); font-size:13px; color:var(--ink-2)}
+.rail span:last-child{border-bottom:0} .rail span.on{background:var(--ink); color:var(--paper)}
+.ghost{border:1px dashed var(--ink-3); padding:5px 10px; font:11px var(--f-mono); color:var(--ink-2); background:color-mix(in oklab,var(--card) 70%,transparent)}
+.ghost small{display:block; font:italic 11.5px var(--f-ui); color:var(--ink-3)}
+.mini{right:14px; bottom:14px; width:150px; height:86px; border:1px solid var(--ink); background:var(--paper)}
+.mini i{position:absolute; background:var(--ink-3)} .mini .vp{position:absolute; border:1px solid var(--red); background:none}
+.zoom{right:176px; bottom:14px; font:10.5px var(--f-mono); color:var(--ink-3); text-align:right; line-height:1.5}
+.slip2{border:1px solid var(--line); background:var(--card); padding:6px 10px; font-size:12.5px; display:grid; gap:3px}
+.slip2 small{font-size:11.5px; color:var(--ink-3); display:flex; gap:5px; align-items:center}
+
+/* ───────── II. hands ───────── */
+.hands{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px}
+.vg{border:1px solid var(--ink); background:var(--card); display:grid; grid-template-rows:158px auto}
+.vg .il{position:relative; overflow:hidden; border-bottom:1px solid var(--line); isolation:isolate;
+  background:radial-gradient(circle,var(--line) 1px,transparent 1.3px) 0 0/22px 22px}
+.vg .il > *{position:absolute}
+.vg .il .bx{width:96px; height:40px} .vg .il .bx b{font-size:13.5px}
+.vg .tx{padding:11px 13px 13px; display:grid; gap:5px; align-content:start}
+.vg h4{font-size:20px} .vg p{font-size:13.5px; color:var(--ink-2); line-height:1.45}
+.vg pre{margin:2px 0 0; font:11px/1.65 var(--f-mono); color:var(--ink-2)}
+.vg pre b{font-weight:400; color:var(--ink)}
+.cur{font-size:15px; line-height:1}
+.typed{font:italic 13px var(--f-ui); border-bottom:1px solid var(--ink); padding-right:3px}
+.typed::after{content:""; display:inline-block; width:1px; height:13px; background:var(--red); vertical-align:-2px; margin-left:2px}
+.zf{width:84px; height:104px; border:1px solid var(--line); background:var(--card); display:grid; place-content:center; text-align:center; gap:4px}
+.zf small{font:9.5px var(--f-mono); color:var(--ink-3); position:absolute; left:0; right:0; bottom:-17px}
+.zf b{font:400 17px var(--f-display)}
+.zf u{display:block; width:44px; height:13px; border:1px solid var(--ink); text-decoration:none}
+.zf s{display:block; width:60px; height:1px; background:var(--ink-2); margin:3px 0; text-decoration:none}
+.bx.prop{border:1px dashed var(--gold)} .bx.prop::before{display:none} .bx.prop b{color:var(--gold)}
+
+/* ───────── III. charter ───────── */
+.charter{display:grid; grid-template-columns:minmax(0,1fr) 340px}
+.rules{padding:16px 22px 14px; display:grid; align-content:start}
+.rules h3{font-size:25px} .rules .sub{font-size:13px; color:var(--ink-2); margin:3px 0 6px}
+.rgrp{font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; color:var(--ink-3); padding:14px 0 4px; border-bottom:1px solid var(--ink)}
+.rule{display:grid; grid-template-columns:16px minmax(0,1fr); gap:3px 8px; padding:9px 0; border-bottom:1px solid var(--line); align-items:baseline}
+.rule .say{font-size:15px}
+.rule .how{grid-column:2; font-size:12.5px; color:var(--ink-2); display:flex; gap:5px 12px; flex-wrap:wrap; align-items:baseline}
+.rule .ok{color:var(--green)} .rule .att{color:var(--gold)} .rule .lv{color:var(--blue)} .rule .bad{color:var(--red)}
+.rule.broken{box-shadow:inset 2px 0 0 var(--red); padding-left:10px; margin-left:-12px}
+.rule .acts{grid-column:2; margin-top:4px}
+.state{font:italic 13.5px var(--f-ui); color:var(--ink-3); padding:11px 0 0; display:flex; gap:10px; align-items:baseline}
+.state span{flex:1; border-bottom:1px solid var(--line); padding-bottom:3px}
+.seams{border-left:1px solid var(--line); background:var(--paper); padding:16px; display:grid; gap:10px; align-content:start}
+.seams h4{font-size:19px}
+.seams svg{width:100%; height:auto; display:block}
+.seams svg rect{fill:var(--card); stroke:var(--ink)} .seams svg rect.ext{stroke-dasharray:4 3}
+.seams svg text{font:400 15px var(--f-display); fill:var(--ink)} .seams svg text.s{font:10px var(--f-mono); fill:var(--ink-3)} .seams svg text.r{font:10.5px var(--f-mono); fill:var(--red)}
+.seams svg .ar{stroke:var(--ink); fill:none; stroke-width:1.2} .seams svg .hd{fill:var(--ink)}
+.seams svg .want{stroke:var(--red); stroke-dasharray:4 3; fill:none} .seams svg .hd.want{fill:var(--red); stroke:none}
+.vocab{display:grid; gap:7px; font-size:13px; border-top:1px solid var(--line); padding-top:10px}
+.vocab div{display:grid; gap:1px} .vocab b{font:400 16px var(--f-display)} .vocab small{color:var(--ink-2); font-size:12.5px}
+
+/* ───────── IV. what moved ───────── */
+.moved{display:grid; grid-template-columns:minmax(0,1fr) 300px}
+.moved .cv{height:330px}
+.mv-side{border-left:1px solid var(--line); background:var(--paper); padding:16px; display:grid; gap:12px; align-content:start; grid-row:span 2}
+.mv-side h4{font-size:21px; line-height:1.2}
+.chg{display:grid; gap:3px; padding:9px 0 9px 10px; border-top:1px solid var(--line); font-size:13.5px; box-shadow:inset 2px 0 0 var(--green)}
+.chg small{font-size:12px; color:var(--ink-2)}
+.chg.und{box-shadow:inset 2px 0 0 var(--gold)} .chg.und b{color:var(--gold)}
+.chg b{font-weight:500}
+.rb{border-top:1px solid var(--ink); padding:14px 20px 16px; display:grid; gap:10px}
+.rb .said{display:grid; grid-template-columns:minmax(0,1fr) 250px; gap:6px 18px; font-size:15px; line-height:1.5}
+.rb .said q{font-style:italic; quotes:"“" "”"}
+.rb .said q mark{background:color-mix(in oklab,var(--red) 16%,transparent); color:inherit}
+.rb .said small{font-size:12.5px; line-height:1.4; border-left:1px solid var(--line); padding-left:10px; align-self:start}
+.rb .said small.ok{color:var(--green); border-color:var(--green)} .rb .said small.bad{color:var(--red); border-color:var(--red)}
+</style>
+</head>
+<body>
+<div class="doc">
+<div class="wrap">
+  <header class="head">
+    <div class="emblem"></div>
+    <h1>A table to think on, and ways to keep the map true</h1>
+    <p>An infinite canvas where diagrams, code, comments, notes and running agents sit side by side and link to each other. Then two tools that keep the picture of the architecture shared between you and the agents: rules stated as sentences, and a map that reports when it has moved.</p>
+  </header>
+  <nav class="steps">
+    <a href="#v1"><b>The Plate</b><small>I · the canvas</small></a>
+    <a href="#v2"><b>Six Hands</b><small>II · its gestures</small></a>
+    <a href="#v3"><b>The Charter</b><small>III · what must stay true</small></a>
+    <a href="#v4"><b>What Moved</b><small>IV · the map and the code</small></a>
+  </nav>
+</div>
+
+<main class="wrap">
+
+<!-- ═══════════ I. THE PLATE ═══════════ -->
+<section class="view" id="v1"><div class="stage">
+  <div class="win">
+    <div class="tb"><span class="lights"><i></i><i></i><i></i></span><span class="ttl"><b>Atelier</b> · commonplace · plates</span><span class="r">space drag · ⌘ scroll zoom</span></div>
+    <div class="cv">
+      <svg>
+        <defs><marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path class="hd" d="M0 0 L8 4 L0 8 L2.4 4 z"/></marker></defs>
+        <path class="ar" marker-end="url(#ah)" d="M220 138 H284"/>
+        <path class="ar" marker-end="url(#ah)" d="M425 138 H489"/>
+        <path class="ar" marker-end="url(#ah)" d="M630 138 H719"/>
+        <path class="ar" marker-end="url(#ah)" d="M355 164 V249"/>
+        <path class="ar" marker-end="url(#ah)" d="M560 164 V249"/>
+        <!-- links: thin threads, named by what they join -->
+        <path class="th" d="M630 152 C 655 160, 660 215, 680 232"/><text x="641" y="197">describes</text>
+        <path class="th" d="M470 392 C 482 330, 470 215, 496 166"/><text x="444" y="238">binds</text>
+        <path class="th b" d="M500 474 C 470 440, 450 330, 427 296"/><text x="508" y="431">works in</text>
+        <path class="th" d="M152 560 C 180 500, 262 360, 300 304"/>
+      </svg>
+
+      <div class="plate-t"><b>Sync, offline to online</b><small>plate 3 of 7 · drawn by claude, kept by you</small></div>
+      <div class="rail"><span class="on" title="comment">✎</span><span title="box">▢</span><span title="arrow">→</span><span title="note">¶</span><span title="code">⟨⟩</span><span title="session">◌</span></div>
+
+      <div class="bx" style="left:80px; top:112px"><b>Editor</b><small>ui/editor.tsx</small></div>
+      <div class="bx" style="left:285px; top:112px"><b>Offline queue</b><small>sync/queue.ts</small></div>
+      <div class="bx" style="left:490px; top:112px"><b>Replay</b><small>sync/replay.ts</small></div>
+      <div class="bx ext" style="left:720px; top:112px"><b>Sync API</b><small>another repo</small></div>
+      <div class="bx" style="left:285px; top:250px"><b>IndexedDB</b><small>queued writes</small><span class="live"></span></div>
+      <div class="bx" style="left:490px; top:250px"><b>Conflict copies</b><small>sync/conflict.ts</small></div>
+
+      <!-- lasso and its verbs -->
+      <div class="selbox" style="left:270px; top:98px; width:172px; height:220px"></div>
+      <div class="pop" style="left:270px; top:324px"><span>Ask about these</span><span>Start a session here</span><span>Copy address</span></div>
+
+      <!-- a comment, pinned to an arrow -->
+      <div class="pin" style="left:346px; top:196px">1</div>
+      <div class="cc" style="left:40px; top:340px; width:226px">
+        <div class="cb">
+          <div><div class="who"><b>you</b> · 10:12</div>What happens here if the tab dies mid-flush?</div>
+          <div><div class="who ag"><b>codex</b> in A · 10:14</div>One transaction per batch. A half-written batch rolls back on reopen. <span class="ref code">queue.ts#L61</span></div>
+        </div>
+        <div class="reply"><span style="flex:1">Reply…</span><u>keep as a note</u></div>
+      </div>
+
+      <!-- an embedded code range: a window onto the file, not a copy -->
+      <div class="cc" style="left:680px; top:215px; width:332px">
+        <div class="ch"><span>⟨⟩ sync/replay.ts</span><span class="faint">L41–45</span><span class="grow"></span><span class="faint">pinned at a1c09e</span></div>
+        <div style="padding:5px 0">
+          <div class="cl"><i>41</i><span><span class="kw">for</span> (<span class="kw">const</span> w <span class="kw">of</span> queue.inMadeOrder()) {</span></div>
+          <div class="cl"><i>42</i><span>  <span class="kw">const</span> r = <span class="kw">await</span> send(w);</span></div>
+          <div class="cl dr"><i>43</i><span>  <span class="kw">if</span> (r.rejected) { flag(w); <span class="kw">continue</span>; }</span></div>
+          <div class="cl"><i>44</i><span>  queue.done(w);</span></div>
+          <div class="cl"><i>45</i><span>}</span></div>
+        </div>
+        <div class="cf"><span style="flex:1">line 43 changed since this was pinned</span><u>show</u><u>re-pin</u></div>
+      </div>
+
+      <!-- a decision, bound to the code it governs -->
+      <div class="cc" style="left:300px; top:372px; width:172px">
+        <div class="cb"><span class="cap">¶ Decision</span><span style="font:400 16px/1.25 var(--f-display)">Writes replay in the order they were made.</span><span class="who">you · today</span></div>
+      </div>
+
+      <!-- a running agent, placed on the table -->
+      <div class="cc" style="left:500px; top:440px; width:300px">
+        <div class="ch"><i class="mk run"></i><span style="color:var(--ink)">A · queue in IndexedDB</span><span class="grow"></span><span>codex</span></div>
+        <div class="cb"><span>Editing <code>sync/queue.ts</code> · turn 9 · <span class="mono">$0.80 of $1.50</span></span><i class="muted">Batching the flush into one transaction per tick…</i></div>
+        <div class="reply"><span style="flex:1">Tell it something…</span><u>open</u></div>
+      </div>
+
+      <div class="slip2" style="left:40px; top:548px; width:226px"><span><span class="faint">#</span> CP-61 · Offline queue survives restart</span><small><i class="mk"></i><i class="mk"></i><i class="mk wait"></i><i class="mk run"></i> four sessions</small></div>
+
+      <div class="ghost" style="left:300px; top:572px">sync/conflict.ts<small>drop on the table to embed · on a box to bind</small></div>
+
+      <div class="zoom">near<br>code is shown</div>
+      <div class="mini"><i style="left:14px;top:14px;width:12px;height:5px"></i><i style="left:36px;top:14px;width:12px;height:5px"></i><i style="left:58px;top:14px;width:12px;height:5px"></i><i style="left:36px;top:30px;width:12px;height:5px"></i><i style="left:58px;top:30px;width:12px;height:5px"></i><i style="left:80px;top:24px;width:30px;height:18px"></i><i style="left:110px;top:60px;width:24px;height:12px"></i><i style="left:20px;top:62px;width:40px;height:10px"></i><span class="vp" style="left:6px;top:6px;width:112px;height:66px"></span></div>
+    </div>
+  </div>
+
+  <aside class="notes">
+    <div class="num">I</div>
+    <h2>The Plate</h2>
+    <p class="lede">One endless table per subject. A diagram, the code it stands for, the decision that governs it, the question you had, and the agent now changing it all lie in view at once, joined by threads.</p>
+    <div><h3>What it breaks with</h3><ul>
+      <li>Whiteboard tools hold pictures of code. Here an embedded range is a window onto the file, and it says when the file has moved.</li>
+      <li>Agents are on the table, not in another tab. A running session is a card; the box it is working in pulses blue.</li>
+      <li>A comment can go anywhere, including on an arrow, and an agent can be the one who answers.</li>
+      <li>Nothing is pasted. Every card is an address, so the same object shows the same state on every plate.</li>
+    </ul></div>
+    <div><h3>Built from</h3><ul>
+      <li><b>A plate</b> is a file, <code>.atelier/plates/sync.json</code>: positions and addresses only, no content.</li>
+      <li><b>Threads</b> are rows of the links projection. Drawing one appends <code>link.added</code>.</li>
+      <li><b>Drift</b> on a code card compares its pinned commit with the session's or main's current text.</li>
+      <li><b>The blue pulse</b> is the live overlay: edit tool calls matched to the paths a box is bound to.</li>
+    </ul></div>
+    <div><h3>Jank check</h3><ul>
+      <li>Pan and zoom move one layer with one transform. Cards outside the view are not in the DOM.</li>
+      <li>Code is highlighted only at near zoom; further out a card is its title bar.</li>
+      <li><b>Pushback:</b> free HTML embeds and live previews on the canvas would break this. Cards stay text.</li>
+    </ul></div>
+    <p class="next">Next: <a href="#v2">Six Hands ›</a></p>
+  </aside>
+</div></section>
+
+<!-- ═══════════ II. SIX HANDS ═══════════ -->
+<section class="view" id="v2"><div class="stage">
+  <div class="hands">
+    <div class="vg">
+      <div class="il">
+        <div class="bx" style="left:26px; top:28px"><b>Queue</b></div>
+        <div class="bx" style="left:190px; top:28px"><b>Replay</b></div>
+        <svg style="inset:0; width:100%; height:100%"><path d="M122 48 H189" stroke="var(--ink)" fill="none"/></svg>
+        <div class="pin" style="left:146px; top:38px">1</div>
+        <span class="typed" style="left:150px; top:84px">in what order?</span>
+        <span class="cur" style="left:132px; top:60px">↖</span>
+      </div>
+      <div class="tx"><h4>Click anywhere to say something</h4><p>Comment is the tool you are always holding. A pin lands where you clicked and stays attached to what was under it.</p></div>
+    </div>
+
+    <div class="vg">
+      <div class="il">
+        <div class="ghost" style="left:20px; top:22px">sync/replay.ts</div>
+        <svg style="inset:0; width:100%; height:100%"><path d="M90 52 C 110 90, 130 96, 150 96" stroke="var(--ink-3)" stroke-dasharray="2 3" fill="none"/></svg>
+        <div class="cc" style="left:152px; top:56px; width:160px"><div class="ch"><span>replay.ts</span><span class="grow"></span><span class="faint">41–45</span></div>
+          <div style="padding:8px 9px; display:grid; gap:6px"><s style="display:block;height:1px;background:var(--ink-2);width:90%"></s><s style="display:block;height:1px;background:var(--ink-2);width:70%"></s><s style="display:block;height:1px;background:var(--gold);width:80%"></s><s style="display:block;height:1px;background:var(--ink-2);width:40%"></s></div></div>
+      </div>
+      <div class="tx"><h4>Drop a file to open a window</h4><p>A file or a selected range becomes a card pinned to a commit. When the code under it changes, the changed lines turn gold.</p></div>
+    </div>
+
+    <div class="vg">
+      <div class="il">
+        <div class="cc" style="left:24px; top:26px; width:112px"><div class="cb"><span class="cap">¶ Decision</span><span style="font-size:12px">made order</span></div></div>
+        <div class="bx" style="left:200px; top:78px"><b>Replay</b></div>
+        <svg style="inset:0; width:100%; height:100%"><path d="M136 56 C 170 60, 180 86, 199 96" stroke="var(--ink)" stroke-dasharray="1.5 3.5" fill="none"/><text x="158" y="60" style="font:10px var(--f-mono); fill:var(--ink-2)">binds</text></svg>
+      </div>
+      <div class="tx"><h4>Draw a thread; it names itself</h4><p>You never pick a link type. The two ends decide it.</p>
+<pre>note → code        <b>binds</b>
+box → code         <b>describes</b>
+session → ticket   <b>works on</b>
+ticket → ticket    <b>blocks</b></pre></div>
+    </div>
+
+    <div class="vg">
+      <div class="il">
+        <div class="bx" style="left:40px; top:30px"><b>Queue</b></div>
+        <div class="bx" style="left:40px; top:92px"><b>IndexedDB</b></div>
+        <div class="selbox" style="left:28px; top:20px; width:120px; height:122px"></div>
+        <div class="pop" style="left:160px; top:66px"><span>Ask about these</span><span>Start here</span></div>
+      </div>
+      <div class="tx"><h4>Lasso, then ask</h4><p>Whatever you circle becomes the context of a question or a new session. The agent receives addresses and reads the things themselves.</p></div>
+    </div>
+
+    <div class="vg">
+      <div class="il">
+        <div class="zf" style="left:22px; top:16px"><b>Sync</b><small>far</small></div>
+        <div class="zf" style="left:122px; top:16px"><u></u><u></u><u></u><small>middle</small></div>
+        <div class="zf" style="left:222px; top:16px"><div><s></s><s style="width:44px"></s><s></s><s style="width:30px"></s><s style="width:52px"></s></div><small>near</small></div>
+      </div>
+      <div class="tx"><h4>Zoom is depth</h4><p>Far out, a plate is a few named regions. Closer, boxes and threads. Closest, the code inside them. One gesture runs from architecture to line.</p></div>
+    </div>
+
+    <div class="vg">
+      <div class="il">
+        <div class="bx" style="left:30px; top:34px"><b>Replay</b></div>
+        <div class="bx prop" style="left:186px; top:34px"><b>Retry timer</b></div>
+        <svg style="inset:0; width:100%; height:100%"><path d="M126 54 H185" stroke="var(--gold)" stroke-dasharray="4 3" fill="none"/></svg>
+        <span style="left:186px; top:82px; font-size:11.5px; color:var(--gold)">proposed by claude</span>
+        <div class="pop" style="left:186px; top:106px"><span>Keep</span><span>Let fade</span></div>
+      </div>
+      <div class="tx"><h4>Agents draw in gold</h4><p>An agent may add to your plate, but its marks stay dashed and gold until you keep them. Unkept marks fade; nothing of yours is moved.</p></div>
+    </div>
+  </div>
+
+  <aside class="notes">
+    <div class="num">II</div>
+    <h2>Six Hands</h2>
+    <p class="lede">The whole canvas is six gestures. Each one is a thing you already do on paper, and each leaves an address behind instead of a copy.</p>
+    <div><h3>Rules they share</h3><ul>
+      <li><b>Verbs make links.</b> Dropping, drawing and lassoing create the edges. There is no link dialog.</li>
+      <li><b>Nothing on the table acts on its own.</b> A thread never starts work. Only "ask" and "start a session" do, and you press them.</li>
+      <li><b>People and agents use the same hands.</b> Each gesture is one call, so an agent can drop a card or draw a thread through its tools.</li>
+      <li><b>Gold until kept.</b> Anything an agent draws is a proposal on the plate.</li>
+    </ul></div>
+    <div><h3>Left out on purpose</h3><ul>
+      <li>Freehand ink, shape libraries, colours and fonts. A plate has boxes, arrows, cards and words.</li>
+      <li>Live cursors for several people. Single user for now; the file merges through git.</li>
+    </ul></div>
+    <p class="next">Next: <a href="#v3">The Charter ›</a></p>
+  </aside>
+</div></section>
+
+<!-- ═══════════ III. THE CHARTER ═══════════ -->
+<section class="view" id="v3"><div class="stage">
+  <div class="win">
+    <div class="tb"><span class="lights"><i></i><i></i><i></i></span><span class="ttl"><b>Atelier</b> · commonplace · charter</span><span class="r">5 rules · 4 seams · 3 words</span></div>
+    <div class="charter">
+      <div class="rules">
+        <h3>What must stay true</h3>
+        <p class="sub">Each rule is a sentence bound to code. Every session reads the rules that bind the code it is about to touch.</p>
+
+        <div class="rgrp">Holding</div>
+        <div class="rule"><span class="ok">✓</span><span class="say">Only the queue decides the order of writes.</span>
+          <span class="how"><span class="ref code">sync/queue.ts</span><span class="ok">checked by Atelier: nothing else calls <code>reorder</code></span><span class="faint">2 min ago · read by 9 sessions</span></span></div>
+        <div class="rule"><span class="ok">✓</span><span class="say">The interface never talks to the network. It talks to the store.</span>
+          <span class="how"><span class="ref code">ui/</span><span class="ok">checked by Atelier: import rule</span><span class="faint">2 min ago · read by 14 sessions</span></span></div>
+        <div class="rule"><span class="att">◇</span><span class="say">Search is indexed after commit, never inline.</span>
+          <span class="how"><span class="ref code">notes/handler.ts</span><span class="att">attested by a reviewing agent on each proposal</span><span class="faint">last on Tuesday</span></span></div>
+
+        <div class="rgrp">Under work now</div>
+        <div class="rule"><span class="lv">●</span><span class="say">A queued write is never dropped. A rejected one is flagged.</span>
+          <span class="how"><span class="ref code">sync/replay.ts#L41-45</span><span class="lv">A is editing this range</span><span class="faint">it read this rule at 10:42</span></span></div>
+
+        <div class="rgrp">Would be broken</div>
+        <div class="rule broken"><span class="bad">◆</span><span class="say">The server is the only writer of version numbers.</span>
+          <span class="how"><span class="ref code">sync/conflict.ts#L18</span><span class="bad">P-0428 sets <code>version</code> on the client when it makes a conflict copy</span></span>
+          <span class="acts acts2" style="display:flex; gap:6px; flex-wrap:wrap"><span class="btn dark">See the line</span><span class="btn">Allow this once</span><span class="btn">Amend the rule</span><span class="btn q">Send back</span></span></div>
+
+        <div class="state"><span>State a rule in a sentence, then drag it onto the code it binds…</span><span class="btn q" style="flex:none; border-bottom:1px solid var(--line); font-style:normal">Add</span></div>
+      </div>
+
+      <aside class="seams">
+        <span class="cap">Seams · who may call whom</span>
+        <svg viewBox="0 0 308 286">
+          <defs><marker id="sh" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path class="hd" d="M0 0 L8 4 L0 8 L2.4 4 z"/></marker>
+          <marker id="sw" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path class="hd want" d="M0 0 L8 4 L0 8 L2.4 4 z"/></marker></defs>
+          <rect x="20" y="6" width="130" height="42"/><text x="85" y="32" text-anchor="middle">interface</text>
+          <rect x="20" y="84" width="130" height="42"/><text x="85" y="110" text-anchor="middle">store</text>
+          <rect x="20" y="162" width="130" height="42"/><text x="85" y="188" text-anchor="middle">sync</text>
+          <rect class="ext" x="20" y="240" width="130" height="42"/><text x="85" y="266" text-anchor="middle">Sync API</text>
+          <path class="ar" marker-end="url(#sh)" d="M85 48 V83"/><path class="ar" marker-end="url(#sh)" d="M85 126 V161"/><path class="ar" marker-end="url(#sh)" d="M85 204 V239"/>
+          <text class="s" x="92" y="70">14 calls</text><text class="s" x="92" y="148">6 calls</text><text class="s" x="92" y="226">3 calls</text>
+          <path class="want" marker-end="url(#sw)" d="M150 27 C 215 40, 215 170, 152 183"/>
+          <text class="r" x="204" y="96">wanted by</text><text class="r" x="204" y="110">CP-58, try 2</text><text class="r" x="204" y="124">needs you</text>
+        </svg>
+        <p class="muted" style="font-size:12.5px">A seam is a rule Atelier can check from imports alone. A session that needs a new one stops and asks; it cannot add the arrow itself.</p>
+        <div class="vocab">
+          <span class="cap">Words we use one way</span>
+          <div><b>queued write</b><small>A change made offline, not yet acknowledged. <span class="ref code">QueuedWrite</span></small></div>
+          <div><b>made order</b><small>The order the person made changes in, by local clock.</small></div>
+          <div><b>conflict copy</b><small>A second note kept when two edits can't merge. <span class="ref code">ConflictCopy</span></small></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <aside class="notes">
+    <div class="num">III</div>
+    <h2>The Charter</h2>
+    <p class="lede">Architecture is mostly a handful of sentences everyone is supposed to know. The charter writes them down, binds each to code, and says how it knows whether each still holds.</p>
+    <div><h3>What it breaks with</h3><ul>
+      <li>Architecture docs are read once. These are read by every session before it starts, scoped to the code it will touch.</li>
+      <li>Each rule states its evidence. Green is a mechanical check. Gold is an agent's judgement, and is labelled as one.</li>
+      <li>A proposal that would break a rule cannot land quietly. It arrives as a choice: allow once, amend the rule, or send back.</li>
+      <li>Rules can be amended in place. A charter that never changes is one nobody follows.</li>
+    </ul></div>
+    <div><h3>Built from</h3><ul>
+      <li><b>Rules</b> are notes in <code>.atelier/charter/</code> with a <code>binds</code> thread to code and an optional check.</li>
+      <li><b>Checks</b> are deliberately small: an import rule, or "nothing outside X calls Y". Anything richer is attested by a reviewer session.</li>
+      <li><b>Scoped reading</b>: at session start and on first edit of a bound path, the matching rules are sent as one short message.</li>
+      <li><b>Words</b> are notes bound to a type; they join the same message.</li>
+    </ul></div>
+    <div><h3>Jank check</h3><ul>
+      <li>Checks run on the server when a proposal is made or main moves, never while you scroll.</li>
+    </ul></div>
+    <p class="next">Next: <a href="#v4">What Moved ›</a></p>
+  </aside>
+</div></section>
+
+<!-- ═══════════ IV. WHAT MOVED ═══════════ -->
+<section class="view" id="v4"><div class="stage">
+  <div class="win">
+    <div class="tb"><span class="lights"><i></i><i></i><i></i></span><span class="ttl"><b>Atelier</b> · Sync, offline to online · since Monday</span><span class="r">before ◐ after</span></div>
+    <div class="moved">
+      <div class="cv">
+        <svg>
+          <defs><marker id="mh" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path class="hd" d="M0 0 L8 4 L0 8 L2.4 4 z"/></marker>
+          <marker id="mn" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path class="hd new" d="M0 0 L8 4 L0 8 L2.4 4 z"/></marker></defs>
+          <path class="ar" marker-end="url(#mh)" d="M170 86 H214"/>
+          <path class="ar" marker-end="url(#mh)" d="M355 86 H399"/>
+          <path class="ar" marker-end="url(#mh)" d="M540 86 H584"/>
+          <path class="ar new" marker-end="url(#mn)" d="M285 112 V199"/>
+          <path class="ar new" marker-end="url(#mn)" d="M470 112 V199"/>
+          <path class="ar gone" d="M237 112 C 215 150, 150 170, 130 199"/>
+          <path class="th g" d="M526 112 C 566 150, 606 170, 634 199"/>
+          <text class="g" x="572" y="146">imports · on no plate</text>
+          <text class="r" x="118" y="150">removed</text>
+          <text class="gr" x="293" y="160">CP-61</text><text class="gr" x="478" y="160">CP-58</text>
+        </svg>
+        <div class="bx dim" style="left:30px; top:60px"><b>Editor</b></div>
+        <div class="bx dim" style="left:215px; top:60px"><b>Offline queue</b></div>
+        <div class="bx dim" style="left:400px; top:60px"><b>Replay</b></div>
+        <div class="bx ext" style="left:585px; top:60px"><b>Sync API</b></div>
+        <div class="bx gone" style="left:30px; top:200px"><b>localStorage</b></div>
+        <div class="bx new" style="left:215px; top:200px"><b>IndexedDB</b></div>
+        <div class="bx new" style="left:400px; top:200px"><b>Conflict copies</b></div>
+        <div class="bx dim" style="left:585px; top:200px"><b>Auth session</b><small>auth/session.ts</small></div>
+      </div>
+
+      <aside class="mv-side">
+        <span class="cap">Since you last looked · Monday</span>
+        <h4>Three things moved. One of them nobody drew.</h4>
+        <div>
+          <div class="chg"><b>The queue now lives in IndexedDB</b><small>CP-61 · P-0431 · you accepted four of its five claims</small></div>
+          <div class="chg"><b>Conflict copies were added</b><small>CP-58 · P-0428 · accepted by you on Thursday</small></div>
+          <div class="chg und"><b>Replay now reads the auth session</b><small>Found in the imports. It is on no plate and in no proposal's claims.</small>
+            <span style="display:flex; gap:6px; margin-top:4px; flex-wrap:wrap"><span class="btn">Ask the author why</span><span class="btn q">Add to the plate</span></span></div>
+        </div>
+        <p class="muted" style="font-size:12.5px; border-top:1px solid var(--line); padding-top:10px">Lines were +1,204 −388 across 31 files. At this height it is two boxes, one store, and one surprise.</p>
+      </aside>
+
+      <div class="rb">
+        <span class="cap">Readback · before B starts work on Replay</span>
+        <div class="said">
+          <q>Writes go from the editor into the queue, which fixes their order.</q>
+          <small class="ok">✓ matches the plate and the charter</small>
+          <q>Replay sends them in that order and <mark>drops any the server rejects</mark>.</q>
+          <small class="bad">The charter says a rejected write is flagged, never dropped.</small>
+        </div>
+        <div class="acts"><span class="btn dark">Correct it and start <kbd>↵</kbd></span><span class="btn q">Start anyway</span><span class="faint" style="font-size:12.5px; align-self:center">The correction goes to B as its first message, with the rule attached.</span></div>
+      </div>
+    </div>
+  </div>
+
+  <aside class="notes">
+    <div class="num">IV</div>
+    <h2>What Moved</h2>
+    <p class="lede">Two checks that the picture in your head, the picture on the plate and the code are still the same picture. One runs when you come back. The other runs before an agent begins.</p>
+    <div><h3>What it breaks with</h3><ul>
+      <li>A diff shows lines. This shows the change at the height you think at: boxes and arrows added, removed, or never drawn.</li>
+      <li>Undrawn changes are the important ones. A new dependency that no proposal claimed is marked in gold.</li>
+      <li><b>Readback.</b> Before working in a region, the agent says in two sentences how it believes that region works. Mismatches with the plate and charter are caught before any code is written.</li>
+    </ul></div>
+    <div><h3>Built from</h3><ul>
+      <li><b>The overlay</b> compares the plate's bound paths and the import graph at two commits. Each change is traced to its proposal by the <code>produced</code> link.</li>
+      <li><b>Readback</b> is one short turn. The comparison is made by a second agent and shown as that agent's opinion; you decide.</li>
+      <li><b>Your last look</b> is an event, so "since Monday" is per reader.</li>
+    </ul></div>
+    <div><h3>Jank check</h3><ul>
+      <li>The import graph is rebuilt on the server when main moves and is a small table. The view is a few dozen nodes.</li>
+      <li>Readback adds seconds before a session starts. Worth it for work in bound code; skipped elsewhere.</li>
+    </ul></div>
+    <p class="next">Back to: <a href="#v1">The Plate ›</a></p>
+  </aside>
+</div></section>
+
+</main>
+</div>
+</body>
+</html>

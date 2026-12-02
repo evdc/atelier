@@ -4,6 +4,10 @@ import { ago } from "../lib/time";
 import { DirPicker } from "./DirPicker";
 import { useApp } from "./context";
 
+/** How long a card's × waits for the second click that removes the project. */
+const ARM_MS = 2500;
+
+
 export function ProjectsView() {
   const { conn, projects, sessions } = useApp();
   const waiting = () => sessions.list().filter((s) => s.status === "waiting" && !s.archived);
@@ -13,6 +17,21 @@ export function ProjectsView() {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [browsing, setBrowsing] = createSignal(false);
+
+  const [armed, setArmed] = createSignal<string | null>(null);
+  const [removeError, setRemoveError] = createSignal<string | null>(null);
+
+  // Only forgets the project; its directory and worktrees stay on disk. The server refuses while agents run.
+  function remove(id: string) {
+    if (armed() !== id) {
+      setArmed(id);
+      setTimeout(() => setArmed((a) => (a === id ? null : a)), ARM_MS);
+      return;
+    }
+    setArmed(null);
+    setRemoveError(null);
+    conn.call("project.remove", { project: id }).catch((err) => setRemoveError((err as Error).message));
+  }
 
   async function addPath() {
     if (!path().trim()) return;
@@ -81,30 +100,45 @@ export function ProjectsView() {
             <div class="cards">
               <For each={projects.list()}>
                 {(p) => (
-                  <a class="card" href={href({ name: "sessions", project: p.id })}>
-                    <h3>{p.name}</h3>
-                    <span class="path" title={p.path}>
-                      {p.path}
-                    </span>
-                    <div class="stats">
-                      <span>{p.sessions === 1 ? "1 session" : `${p.sessions} sessions`}</span>
-                      <Show when={p.running}>
-                        <span>
-                          <i class="st running" /> {p.running}
-                        </span>
-                      </Show>
-                      <Show when={p.waiting}>
-                        <span>
-                          <i class="st waiting" /> {p.waiting}
-                        </span>
-                      </Show>
-                      <span class="grow" />
-                      <span class="faint">{ago(p.updated_at)}</span>
-                    </div>
-                  </a>
+                  <div class="card-wrap">
+                    <a class="card" href={href({ name: "sessions", project: p.id })}>
+                      <h3>{p.name}</h3>
+                      <span class="path" title={p.path}>
+                        {p.path}
+                      </span>
+                      <div class="stats">
+                        <span>{p.sessions === 1 ? "1 session" : `${p.sessions} sessions`}</span>
+                        <Show when={p.running}>
+                          <span>
+                            <i class="st running" /> {p.running}
+                          </span>
+                        </Show>
+                        <Show when={p.waiting}>
+                          <span>
+                            <i class="st waiting" /> {p.waiting}
+                          </span>
+                        </Show>
+                        <span class="grow" />
+                        <span class="faint">{ago(p.updated_at)}</span>
+                      </div>
+                    </a>
+                    <button
+                      type="button"
+                      class="card-rm"
+                      classList={{ armed: armed() === p.id }}
+                      title={armed() === p.id ? "Click again to remove (files stay on disk)" : "Remove from Atelier"}
+                      aria-label={armed() === p.id ? `Click again to remove ${p.name}` : `Remove ${p.name}`}
+                      onClick={() => remove(p.id)}
+                    >
+                      {armed() === p.id ? "remove?" : "×"}
+                    </button>
+                  </div>
                 )}
               </For>
             </div>
+            <Show when={removeError()}>
+              <p class="err">{removeError()}</p>
+            </Show>
           </Show>
         </section>
 

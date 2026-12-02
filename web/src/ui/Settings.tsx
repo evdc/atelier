@@ -1,5 +1,5 @@
 import { createSignal, For, Show } from "solid-js";
-import { canOpenIn } from "../lib/openin";
+import { canOpenIn, isLoopback, tauri } from "../lib/openin";
 import { LocalServer } from "./LocalServer";
 import { hostServer, serverConfig, type Conn } from "../lib/conn";
 import { normalizeServerUrl, probe, savedServer, saveServer } from "../lib/server";
@@ -23,6 +23,20 @@ const SERVER_ENV: { name: string; default: string; doc: string }[] = [
   { name: "ATELIER_AUTO_TITLE", default: "on", doc: "Title sessions after their first turn (0 to disable)." },
 ];
 
+/** The desktop host decides before the UI loads whether to start a local server, so a remote choice is also written
+ *  where it reads it (`~/.atelier/remote.json`), and takes effect from the next launch. A loopback address, or no
+ *  choice, removes it. Best effort: the saved choice here already works for this device. */
+async function rememberInHost(cfg: { url: string; token?: string } | null) {
+  const t = tauri();
+  if (!t) return;
+  const remote = cfg && !isLoopback(cfg.url) ? cfg : null;
+  try {
+    await t.invoke("set_remote", { url: remote?.url ?? null, token: remote?.token ?? null });
+  } catch {
+    // an older host without the command
+  }
+}
+
 /** Which server to talk to. With `conn`, also shows how that connection is
  *  doing. Saving probes the address first, so a typo or a refused token is
  *  reported here rather than as a dead app after the reload. */
@@ -37,6 +51,7 @@ export function Settings(props: { conn?: Conn; onClose?: () => void }) {
   const [token, setToken] = createSignal(saved?.token ?? "");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  const [note, setNote] = createSignal<string | null>(null);
   const url = () => normalizeServerUrl(address());
 
   async function connect(e: Event) {
@@ -53,12 +68,21 @@ export function Settings(props: { conn?: Conn; onClose?: () => void }) {
       return;
     }
     saveServer(host ? { ...cfg, override: true } : cfg);
+    await rememberInHost(cfg);
     location.reload();
   }
 
-  function useHost() {
+  async function useHost() {
     saveServer(null);
+    await rememberInHost(null);
     location.reload();
+  }
+
+  // Drops the remote choice; the next launch starts the local server again.
+  async function useLocal() {
+    await rememberInHost(null);
+    setError(null);
+    setNote("Relaunch Atelier to start a local server.");
   }
 
   const rejection = () => (props.conn?.state() === "rejected" ? props.conn.error() : null);
@@ -148,6 +172,9 @@ export function Settings(props: { conn?: Conn; onClose?: () => void }) {
         </details>
       </Show>
 
+      <Show when={note()}>
+        <p class="faint">{note()}</p>
+      </Show>
       <Show when={error() ?? rejection()}>
         <p class="err">{error() ?? rejection()}</p>
       </Show>
@@ -156,6 +183,11 @@ export function Settings(props: { conn?: Conn; onClose?: () => void }) {
         <Show when={overriding}>
           <button type="button" class="btn quiet" onClick={useHost}>
             Use the desktop app’s server
+          </button>
+        </Show>
+        <Show when={tauri() && !overriding && host && !isLoopback(host.url)}>
+          <button type="button" class="btn quiet" onClick={useLocal}>
+            Use a local server instead
           </button>
         </Show>
         <span class="grow" />

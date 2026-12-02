@@ -28,10 +28,16 @@ export function Footer() {
       </div>
       <div class="foot-r">
         <TerminalToggle />
-        <span class="conn">
+        <button
+          type="button"
+          class="conn"
+          title="Server settings"
+          aria-expanded={settings()}
+          onClick={() => setSettings((v) => !v)}
+        >
           <i class={`conn-dot ${conn.state()}`} />
           <span>{connLabel(conn)}</span>
-        </span>
+        </button>
         <button
           type="button"
           class="gear"

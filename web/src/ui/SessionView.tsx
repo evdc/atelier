@@ -253,7 +253,8 @@ export function SessionView(props: { row: Accessor<SessionRow> }) {
       <Show when={!s().archived}>
         <Composer
           waiting={s().status === "waiting"}
-          onSend={(text, images) => conn.call("session.send", { session: s().id, text, images })}
+          settings={{ model: s().model, effort: s().effort }}
+          onSend={(text, images, settings) => conn.call("session.send", { session: s().id, text, images, settings })}
         />
       </Show>
       {/* Inside the chat column, so the terminal is as wide as the session it belongs to. */}

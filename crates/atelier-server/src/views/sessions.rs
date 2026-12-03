@@ -33,7 +33,7 @@ impl Projection for Sessions {
         "sessions"
     }
     fn version(&self) -> u32 {
-        9
+        10
     }
     fn migrate(&self, db: &Connection) -> rusqlite::Result<()> {
         db.execute_batch(
@@ -45,6 +45,7 @@ impl Projection for Sessions {
                 agent      TEXT NOT NULL,
                 workspace  TEXT NOT NULL,      -- JSON (domain::Workspace)
                 model      TEXT,
+                effort     TEXT,
                 native_id  TEXT,
                 status     TEXT NOT NULL,
                 alive      INTEGER NOT NULL DEFAULT 0,
@@ -123,8 +124,8 @@ impl Projection for Sessions {
             db.execute(
                 "INSERT OR IGNORE INTO sessions
                    (id, project, stream, title, agent, workspace, model, native_id, imported, status,
-                    created_at, updated_at, parent, ticket, ticket_guesses)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?9, ?10, 'idle', ?8, ?8, ?11, ?12, ?13)",
+                    created_at, updated_at, parent, ticket, ticket_guesses, effort)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?9, ?10, 'idle', ?8, ?8, ?11, ?12, ?13, ?14)",
                 params![
                     id,
                     project.as_str(),
@@ -143,6 +144,7 @@ impl Projection for Sessions {
                     } else {
                         guesses([s.title.as_str(), s.workspace.branch.as_deref().unwrap_or_default()]).join(" ")
                     },
+                    s.effort.map(Effort::as_str),
                 ],
             )?;
         } else {
@@ -227,6 +229,8 @@ impl Projection for Sessions {
                     (s, _) => s,
                 };
                 set("alive = 0, pending = 0, background = 0, status = ?1", &[&next.as_str()])?;
+            } else if let Some(c) = parse::<SessionConfigured>(ev) {
+                set("model = ?1, effort = ?2", &[&c.model, &c.effort.map(Effort::as_str)])?;
             } else if let Some(r) = parse::<SessionRenamed>(ev) {
                 set("title = ?1", &[&r.title])?;
             } else if parse::<SessionArchived>(ev).is_some() {
@@ -280,7 +284,7 @@ fn guesses<'a>(texts: impl IntoIterator<Item = &'a str>) -> Vec<String> {
 
 const SELECT: &str = "SELECT id, project, stream, title, agent, workspace, model, status, alive, pending,
                              turns, cost_usd, created_at, updated_at, archived, imported, parent, background, ticket,
-                             ticket_guesses
+                             ticket_guesses, effort
                       FROM sessions";
 
 pub fn list(c: &Connection, project: Option<&str>) -> Result<Vec<SessionRow>> {
@@ -352,6 +356,7 @@ fn row(r: &Row) -> rusqlite::Result<SessionRow> {
         background: r.get(17)?,
         ticket: r.get(18)?,
         ticket_guesses: r.get::<_, String>(19)?.split_whitespace().map(str::to_owned).collect(),
+        effort: r.get::<_, Option<String>>(20)?.as_deref().and_then(Effort::parse),
     })
 }
 
@@ -391,6 +396,7 @@ mod tests {
                 snapshot: None,
             },
             model: None,
+            effort: None,
             origin: None,
             started_at: None,
             parent: None,
@@ -426,6 +432,7 @@ mod tests {
                 snapshot: None,
             },
             model: None,
+            effort: None,
             origin: None,
             started_at: None,
             parent: None,

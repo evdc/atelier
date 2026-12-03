@@ -16,7 +16,7 @@ pub mod local;
 
 use std::sync::Arc;
 
-use atelier_core::domain::{AgentKind, PermissionDecision, Workspace, WorkspaceMode};
+use atelier_core::domain::{AgentKind, Effort, PermissionDecision, Workspace, WorkspaceMode};
 use atelier_core::stream::StreamFilter;
 use atelier_core::{Event, ProjectId, Seq, SessionId};
 use serde::{Deserialize, Serialize};
@@ -100,6 +100,16 @@ pub enum ClientMsg {
     },
 }
 
+/// A session's model and effort. `None` is the agent's own default.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AgentSettings {
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<Effort>,
+}
+
 /// A live terminal on the server. Numbers rather than uuids: they prefix every binary output frame.
 pub type TermId = u32;
 
@@ -132,6 +142,9 @@ pub enum Call {
         #[serde(default)]
         #[ts(optional)]
         model: Option<String>,
+        #[serde(default)]
+        #[ts(optional)]
+        effort: Option<Effort>,
         /// The session whose worktree this one shares (`workspace: shared`) or branches from
         /// (`workspace: worktree`). Required for `shared`; refused for `direct`.
         #[serde(default)]
@@ -161,6 +174,11 @@ pub enum Call {
         #[serde(default)]
         #[ts(as = "Option<Vec<atelier_core::domain::Image>>", optional)]
         images: Vec<atelier_core::domain::Image>,
+        /// The model and effort for this message and the ones after it; absent keeps the session's.
+        /// A person's only, like `images`.
+        #[serde(default)]
+        #[ts(optional)]
+        settings: Option<AgentSettings>,
     },
     #[serde(rename = "session.interrupt")]
     SessionInterrupt { session: SessionId },
@@ -650,7 +668,9 @@ pub struct SessionRow {
     pub title: String,
     pub agent: AgentKind,
     pub workspace: Workspace,
+    /// The model and effort the next message runs with (`None`: the agent's default).
     pub model: Option<String>,
+    pub effort: Option<Effort>,
     pub status: SessionStatus,
     /// Whether an agent process is attached right now.
     pub alive: bool,

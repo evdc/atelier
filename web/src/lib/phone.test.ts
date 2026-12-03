@@ -11,6 +11,7 @@ const row = (id: string, status: SessionRow["status"], updated_at: number, archi
   agent: "claude-code",
   workspace: { mode: "direct", path: "/x", branch: null },
   model: null,
+  effort: null,
   status,
   alive: true,
   pending: 0,

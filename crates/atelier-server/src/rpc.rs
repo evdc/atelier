@@ -14,11 +14,11 @@
 
 use anyhow::{Context, Result, anyhow, bail};
 use atelier_core::domain::{
-    AgentKind, AgentMessage, MessageMode, ProjectAdded, ProjectRemoved, SessionArchived, SessionCreated,
-    SessionRenamed, SessionUnarchived, WorkspaceMode, WorkspaceRemoved,
+    AgentKind, AgentMessage, MessageMode, ProjectAdded, ProjectGitChanged, ProjectRemoved, SessionArchived,
+    SessionCreated, SessionRenamed, SessionUnarchived, WorkspaceMode, WorkspaceRemoved,
 };
 use atelier_core::{Actor, NewEvent, ProjectId, Seq, SessionId, stream};
-use atelier_proto::{Archived, BoardConfig, Call, ProjectRow, SessionRow, SessionStatus};
+use atelier_proto::{AgentSettings, Archived, BoardConfig, Call, ProjectRow, SessionRow, SessionStatus};
 use serde_json::{Value, json};
 
 use crate::{App, board, browse, files, views, workspace};
@@ -60,8 +60,9 @@ pub async fn handle(app: &App, actor: Actor, cause: Option<Seq>, call: Call) -> 
             app.store.append_one(event(stream::GLOBAL, &actor, cause, &ProjectRemoved { id: p.id })).await?;
             Ok(Value::Null)
         }
-        Call::SessionCreate { project, prompt, workspace, title, model, from, parent, ticket } => {
-            let p = project_row(app, project.as_str()).await?;
+        Call::SessionCreate { project, prompt, workspace, title, model, effort, from, parent, ticket } => {
+            let mut p = project_row(app, project.as_str()).await?;
+            refresh_git(app, cause, &mut p).await?;
             if let Some(parent) = &parent {
                 let parent_row = session_row(app, parent).await?;
                 if parent_row.project.as_str() != p.id.as_str() {
@@ -143,7 +144,8 @@ pub async fn handle(app: &App, actor: Actor, cause: Option<Seq>, call: Call) -> 
                 title,
                 agent: AgentKind::ClaudeCode,
                 workspace: ws,
-                model,
+                model: model_name(model),
+                effort,
                 origin: None,
                 started_at: None,
                 parent,
@@ -158,13 +160,13 @@ pub async fn handle(app: &App, actor: Actor, cause: Option<Seq>, call: Call) -> 
                 if let Some(src) = seed_from {
                     workspace::seed(std::path::Path::new(&src), std::path::Path::new(&ws_path)).await;
                 }
-                if let Err(e) = app.supervisor.send(&s, actor, cause, prompt, Vec::new()).await {
+                if let Err(e) = app.supervisor.send(&s, actor, cause, prompt, Vec::new(), None).await {
                     tracing::error!("starting session {}: {e:#}", s.id.as_str());
                 }
             });
             Ok(json!({ "id": id, "stream": s_stream }))
         }
-        Call::SessionSend { session, text, refs, images } => {
+        Call::SessionSend { session, text, refs, images, settings } => {
             if text.trim().is_empty() && images.is_empty() {
                 bail!("message is empty");
             }
@@ -178,7 +180,10 @@ pub async fn handle(app: &App, actor: Actor, cause: Option<Seq>, call: Call) -> 
             }
             match &actor {
                 Actor::Agent(from) => send_from_agent(app, from, &s, cause, text, refs).await?,
-                _ => app.supervisor.send(&s, actor.clone(), cause, text, images).await?,
+                _ => {
+                    let settings = settings.map(|a| AgentSettings { model: model_name(a.model), ..a });
+                    app.supervisor.send(&s, actor.clone(), cause, text, images, settings).await?
+                }
             }
             Ok(Value::Null)
         }
@@ -266,7 +271,7 @@ pub async fn handle(app: &App, actor: Actor, cause: Option<Seq>, call: Call) -> 
                      Don't abort the merge.",
                     r.target
                 );
-                app.supervisor.send(&s, actor.clone(), cause, text, Vec::new()).await?;
+                app.supervisor.send(&s, actor.clone(), cause, text, Vec::new(), None).await?;
             }
             Ok(serde_json::to_value(r)?)
         }
@@ -553,6 +558,18 @@ async fn project_add(
     Ok(json!({ "id": id }))
 }
 
+/// `is_git` is recorded when a project is added; re-check it so a repository fixed or created later is
+/// noticed, and record the change so clients see it too.
+pub(crate) async fn refresh_git(app: &App, cause: Option<Seq>, p: &mut ProjectRow) -> Result<()> {
+    let is_git = workspace::is_git(std::path::Path::new(&p.path)).await;
+    if is_git != p.is_git {
+        let changed = ProjectGitChanged { id: p.id.clone(), is_git };
+        app.store.append_one(event(stream::GLOBAL, &Actor::Atelier, cause, &changed)).await?;
+        p.is_git = is_git;
+    }
+    Ok(())
+}
+
 pub(crate) async fn project_row(app: &App, id: &str) -> Result<ProjectRow> {
     let id = id.to_owned();
     app.store.read(move |c| views::projects::get(c, &id)).await?.context("no such project")
@@ -561,6 +578,11 @@ pub(crate) async fn project_row(app: &App, id: &str) -> Result<ProjectRow> {
 async fn session_row(app: &App, id: &SessionId) -> Result<SessionRow> {
     let id = id.clone();
     app.store.read(move |c| views::sessions::get(c, id.as_str())).await?.context("no such session")
+}
+
+/// A blank model name means the agent's default.
+fn model_name(model: Option<String>) -> Option<String> {
+    model.map(|m| m.trim().to_owned()).filter(|m| !m.is_empty())
 }
 
 /// First line of the prompt, cut at a word boundary near 60 chars.

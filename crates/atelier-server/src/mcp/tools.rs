@@ -224,6 +224,7 @@ async fn send(app: &App, me: &SessionId, args: SendArgs) -> Result<String, ToolE
         text: args.text,
         refs: args.refs,
         images: Vec::new(),
+        settings: None,
     };
     crate::rpc::handle(app, atelier_core::Actor::Agent(me.clone()), cause, call).await?;
     let state = if busy { "running — it will see this after its current turn" } else { "idle — woke it" };
@@ -242,7 +243,8 @@ fn spawn_schema() -> Value {
                 "description": "Default {\"branch\": \"self\"}. One of: {\"branch\": \"self\" | <session id>} a new worktree at a snapshot of that session's working tree; {\"share\": \"self\" | <session id>} that session's worktree, read-only; \"fresh\" a new worktree from the project's HEAD; \"project\" the project checkout.",
             },
             "review": { "type": "string", "description": "\"self\" or a session id: start a read-only reviewer of that session's changes. `task` then adds what to look at, and is optional." },
-            "model": { "type": "string" },
+            "model": { "type": "string", "description": "Default: the user's default model." },
+            "effort": { "enum": ["low", "medium", "high", "xhigh", "max"], "description": "Default: the model's default effort." },
             "ticket": { "type": "string", "description": "The id of the ticket (.atelier/tickets/<id>.md) this session works on." },
         },
     })
@@ -255,6 +257,7 @@ struct SpawnArgs {
     workspace: Option<Value>,
     review: Option<String>,
     model: Option<String>,
+    effort: Option<atelier_core::domain::Effort>,
     ticket: Option<String>,
 }
 
@@ -331,6 +334,7 @@ async fn spawn(app: &App, me: &SessionId, args: SpawnArgs) -> Result<String, Too
         workspace: mode,
         title: Some(title.clone()),
         model: args.model,
+        effort: args.effort,
         from,
         parent: Some(me.clone()),
         ticket: args.ticket,
@@ -553,6 +557,7 @@ mod tests {
                 snapshot: None,
             },
             model: None,
+            effort: None,
             status: SessionStatus::Idle,
             alive: false,
             pending: 0,

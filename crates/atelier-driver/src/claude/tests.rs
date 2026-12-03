@@ -5,7 +5,7 @@ fn run(msg: Value) -> (Vec<DriverEvent>, Option<String>, Vec<String>) {
     let pending = Pending::default();
     let (tx, mut rx) = mpsc::unbounded_channel();
     let mut known = Some("a".to_owned());
-    let evs = classify(msg, &mut known, &pending, &tx);
+    let evs = classify(msg, &mut known, &pending, &Acks::default(), &tx);
     let mut replies = Vec::new();
     while let Ok(r) = rx.try_recv() {
         replies.push(r);
@@ -96,6 +96,7 @@ async fn drives_a_process_end_to_end() {
             cwd: std::env::temp_dir(),
             resume: Resume::New,
             model: None,
+            effort: None,
             read_only: false,
             mcp: None,
             system_append: None,
@@ -186,6 +187,7 @@ fn spec() -> StartSpec {
         cwd: std::env::temp_dir(),
         resume: Resume::New,
         model: None,
+        effort: None,
         read_only: false,
         mcp: None,
         system_append: None,
@@ -242,4 +244,36 @@ fn user_content_is_a_string_until_there_are_pictures() {
     );
     // The API refuses empty text blocks; a picture alone is a whole message.
     assert_eq!(user_content(" ".into(), &[img]).as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn model_and_effort_are_flags_when_set() {
+    let args = args_of(&spec());
+    assert!(!args.iter().any(|a| a == "--model" || a == "--effort"));
+    let args = args_of(&StartSpec { model: Some("opus".into()), effort: Some(Effort::Xhigh), ..spec() });
+    assert_eq!((after(&args, "--model"), after(&args, "--effort")), (Some("opus"), Some("xhigh")));
+}
+
+#[test]
+fn answers_to_our_requests_reach_their_waiter_and_only_refusals_are_kept() {
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let acks = Acks::default();
+    let (ok_tx, mut ok_rx) = oneshot::channel();
+    let (bad_tx, mut bad_rx) = oneshot::channel();
+    acks.lock().unwrap().insert("ok".into(), ok_tx);
+    acks.lock().unwrap().insert("bad".into(), bad_tx);
+    let mut known = None;
+    let resp = |id: &str, subtype: &str| json!({"type": "control_response", "response": {"subtype": subtype, "request_id": id}});
+
+    let evs = classify(resp("ok", "success"), &mut known, &Pending::default(), &acks, &tx);
+    assert!(evs.is_empty());
+    assert_eq!(ok_rx.try_recv(), Ok(true));
+
+    let evs = classify(resp("bad", "error"), &mut known, &Pending::default(), &acks, &tx);
+    assert!(matches!(&evs[..], [DriverEvent::Raw { kind, .. }] if kind == "cc.control_response"));
+    assert_eq!(bad_rx.try_recv(), Ok(false));
+    assert!(acks.lock().unwrap().is_empty());
+
+    // Not one of ours (an ack of an interrupt): nothing.
+    assert!(classify(resp("other", "error"), &mut known, &Pending::default(), &acks, &tx).is_empty());
 }

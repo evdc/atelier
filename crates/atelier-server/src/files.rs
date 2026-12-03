@@ -323,6 +323,8 @@ impl Watches {
         if let Err(e) = rescan(&self.app, &id, DIR).await {
             tracing::warn!("scanning {DIR}/ of {id}: {e:#}");
         }
+        // The repository may have been created or fixed while the server wasn't watching.
+        refresh_git(&self.app, &id).await;
     }
 
     async fn run(
@@ -338,7 +340,7 @@ impl Watches {
             tokio::select! {
                 _ = async { let _ = stopping.wait_for(|s| *s).await; } => return,
                 Some((id, path)) = rx.recv() => {
-                    if let Some(rel) = self.relative(&id, &path) {
+                    if let Some(rel) = self.relative(&id, &path).or_else(|| self.is_dot_git(&id, &path).then(|| GIT.into())) {
                         pending.insert((id, rel), Instant::now() + DEBOUNCE);
                     }
                 }
@@ -385,7 +387,14 @@ impl Watches {
         (rel == DIR || rel.strip_prefix(DIR).is_some_and(|r| r.starts_with('/'))).then_some(rel)
     }
 
+    fn is_dot_git(&self, id: &ProjectId, path: &Path) -> bool {
+        self.projects.get(id).is_some_and(|w| path == w.root.join(GIT))
+    }
+
     async fn settle(&mut self, id: &ProjectId, rel: &str) {
+        if rel == GIT {
+            return refresh_git(&self.app, id).await;
+        }
         let Some(w) = self.projects.get_mut(id) else { return };
         let was_deep = w.deep;
         sync_deep(w);
@@ -394,6 +403,19 @@ impl Watches {
         if let Err(e) = rescan(&self.app, id, rel).await {
             tracing::warn!("ingesting {rel} of {id}: {e:#}");
         }
+    }
+}
+
+/// `.git` appearing at a project's root (`git init`) or going away can change whether it's a repository.
+const GIT: &str = ".git";
+
+async fn refresh_git(app: &App, id: &ProjectId) {
+    let res = async {
+        let mut p = crate::rpc::project_row(app, id.as_str()).await?;
+        crate::rpc::refresh_git(app, None, &mut p).await
+    };
+    if let Err(e) = res.await {
+        tracing::warn!("checking git for {id}: {e:#}");
     }
 }
 

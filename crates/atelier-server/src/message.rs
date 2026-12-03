@@ -96,6 +96,7 @@ mod tests {
                 snapshot: None,
             },
             model: None,
+            effort: None,
             status: atelier_proto::SessionStatus::Idle,
             alive: false,
             pending: 0,

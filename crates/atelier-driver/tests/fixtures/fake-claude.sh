@@ -5,6 +5,8 @@
 # control_response we received so tests can inspect it. The init message says
 # whether this process was started with --resume.
 # A message with `BG:<secs>` runs a background task (see below).
+# `set_model` / `apply_flag_settings` change the model and effort (model `nonsense` is refused, like an
+# unknown one); each turn appends "<model> <effort>" to `atelier-fake-turns` in the git dir.
 # The one-shot titler (`claude -p --no-session-persistence ... --output-format json`) gets a fixed title.
 case "$*" in
   *--no-session-persistence*)
@@ -12,18 +14,36 @@ case "$*" in
     exit 0 ;;
 esac
 # Tests read what the agent was started with from its git dir (untracked, so it stays out of Changes).
-echo "$*" > "$(git rev-parse --git-dir 2>/dev/null)/atelier-fake-args" 2>/dev/null
+gitdir=$(git rev-parse --git-dir 2>/dev/null)
+echo "$*" > "$gitdir/atelier-fake-args" 2>/dev/null
 resumed=false
 mcp_config=
+model=default
+effort=default
 prev=
 for arg in "$@"; do
   [ "$arg" = "--resume" ] && resumed=true
   [ "$prev" = "--mcp-config" ] && mcp_config=$arg
+  [ "$prev" = "--model" ] && model=$arg
+  [ "$prev" = "--effort" ] && effort=$arg
   prev=$arg
 done
 while IFS= read -r line; do
   case "$line" in
+    *'"subtype":"set_model"'*|*'"subtype":"apply_flag_settings"'*)
+      id=$(printf '%s' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+      case "$line" in
+        *'"model":"nonsense"'*)
+          echo "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"$id\",\"error\":\"Model 'nonsense' not found\"}}"
+          continue ;;
+        *'"set_model"'*) model=$(printf '%s' "$line" | sed -n 's/.*"model":"\([^"]*\)".*/\1/p') ;;
+        *'"effortLevel":null'*) effort=default ;;
+        *) effort=$(printf '%s' "$line" | sed -n 's/.*"effortLevel":"\([^"]*\)".*/\1/p') ;;
+      esac
+      echo "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"$id\"}}"
+      ;;
     *'"type":"user"'*)
+      echo "$model $effort" >> "$gitdir/atelier-fake-turns" 2>/dev/null
       echo "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"fake-native-1\",\"resumed\":$resumed}"
       # `MCP:<tool>:<json args>` calls the Atelier MCP server the way the real CLI would (URL and token come
       # from --mcp-config) and prints the reply as a tool_result. The turn then ends with no permission request.

@@ -1,6 +1,8 @@
 import { createSignal, For, Show } from "solid-js";
+import type { Effort } from "../gen/Effort";
 import type { ProjectRow } from "../gen/ProjectRow";
 import type { TicketRow } from "../gen/TicketRow";
+import { EFFORTS, effortLabel, MODELS } from "../lib/agentSettings";
 import { doingStatus, ticketPrompt, type OnTicket } from "../lib/ticketSessions";
 import { useApp } from "./context";
 import { SessionRowLink } from "./SessionRowLink";
@@ -18,6 +20,7 @@ const remembered = (project: string) => {
 export function TicketSessions(props: { project: ProjectRow; ticket: TicketRow; statuses: string[]; on: OnTicket[] }) {
   const { conn } = useApp();
   const [model, setModel] = createSignal("");
+  const [effort, setEffort] = createSignal<Effort | "">("");
   const [where, setWhere] = createSignal<"worktree" | "direct">(props.project.is_git ? "worktree" : "direct");
   const [note, setNote] = createSignal("");
   const [move, setMove] = createSignal(remembered(props.project.id));
@@ -38,6 +41,7 @@ export function TicketSessions(props: { project: ProjectRow; ticket: TicketRow; 
         prompt: ticketPrompt(t.id, note()),
         workspace: where(),
         model: model() || undefined,
+        effort: effort() || undefined,
         title: `${t.id}: ${t.title}`,
         ticket: t.id,
       });
@@ -68,10 +72,11 @@ export function TicketSessions(props: { project: ProjectRow; ticket: TicketRow; 
         </select>
         <select class="field" aria-label="Model" value={model()} onChange={(e) => setModel(e.currentTarget.value)}>
           <option value="">default model</option>
-          <option value="fable">Fable</option>
-          <option value="opus">Opus</option>
-          <option value="sonnet">Sonnet</option>
-          <option value="haiku">Haiku</option>
+          <For each={MODELS}>{(m) => <option value={m.value}>{m.label}</option>}</For>
+        </select>
+        <select class="field" aria-label="Effort" value={effort()} onChange={(e) => setEffort(e.currentTarget.value as Effort | "")}>
+          <option value="">default effort</option>
+          <For each={EFFORTS}>{(e) => <option value={e}>{effortLabel(e)} effort</option>}</For>
         </select>
         <input class="field ts-note" placeholder="Note for the agent (optional)" value={note()} onInput={(e) => setNote(e.currentTarget.value)} />
         <Show when={doing()}>

@@ -16,7 +16,7 @@ use std::path::PathBuf;
 
 use atelier_core::SessionId;
 use atelier_core::domain::{
-    AgentBackground, AgentKind, PermissionDecision, PermissionRequested, ProcessExited, TurnEnded, TurnStarted,
+    AgentBackground, AgentKind, Effort, PermissionDecision, PermissionRequested, ProcessExited, TurnEnded, TurnStarted,
 };
 use serde_json::value::RawValue;
 use tokio::sync::mpsc;
@@ -37,6 +37,7 @@ pub struct StartSpec {
     pub cwd: PathBuf,
     pub resume: Resume,
     pub model: Option<String>,
+    pub effort: Option<Effort>,
     /// The workspace belongs to another session: no edits, and a note saying so.
     pub read_only: bool,
     /// Where the agent finds Atelier's MCP server. `None`: the agent gets no Atelier tools.
@@ -79,6 +80,12 @@ pub enum AgentCmd {
     Send {
         text: String,
         images: Vec<atelier_core::domain::Image>,
+    },
+    /// Use this model and effort from the next turn on (`None`: the agent's default). A no-op for what's
+    /// already in effect. Takes effect before any command sent after it.
+    Configure {
+        model: Option<String>,
+        effort: Option<Effort>,
     },
     /// Stop the current turn; the session continues.
     Interrupt,

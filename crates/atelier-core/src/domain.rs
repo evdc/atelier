@@ -41,6 +41,15 @@ pub struct ProjectRemoved {
 }
 kind!(ProjectRemoved, "project.removed");
 
+/// The project directory became (or stopped being) a git work tree after it was added, e.g. `git init` later.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ProjectGitChanged {
+    pub id: ProjectId,
+    pub is_git: bool,
+}
+kind!(ProjectGitChanged, "project.git_changed");
+
 // ─── project files (stream: p/<project>) ────────────────────────────────────
 
 /// A file under the project's `.atelier/` was created, edited or deleted. Carries the whole new text so a
@@ -106,6 +115,9 @@ pub struct SessionCreated {
     pub workspace: Workspace,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// `None`: the agent's own default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<Effort>,
     /// Where the session came from, when Atelier didn't start it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<Origin>,
@@ -122,6 +134,46 @@ pub struct SessionCreated {
     pub ticket: Option<String>,
 }
 kind!(SessionCreated, "session.created");
+
+/// How hard the agent thinks. Not every model supports every level; the agent falls back where it doesn't.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "lowercase")]
+pub enum Effort {
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    Max,
+}
+
+impl Effort {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Effort::Low => "low",
+            Effort::Medium => "medium",
+            Effort::High => "high",
+            Effort::Xhigh => "xhigh",
+            Effort::Max => "max",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        [Effort::Low, Effort::Medium, Effort::High, Effort::Xhigh, Effort::Max].into_iter().find(|e| e.as_str() == s)
+    }
+}
+
+/// The person changed the model or effort for this message and the ones after it. Both fields are the whole
+/// new setting (`None`: the agent's default), not a patch. Logged just before the message that asked for it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SessionConfigured {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<Effort>,
+}
+kind!(SessionConfigured, "session.configured");
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]

@@ -102,6 +102,10 @@ export const claude: Adapter = {
         const item = t.items[t.tools[b.tool_use_id] ?? -1];
         if (item?.k === "tool") item.result = { text: resultText(b.content), error: !!b.is_error };
       }
+    } else if (ev.kind === "cc.control_response") {
+      // Only refusals of our own requests are logged: a model Claude Code doesn't know.
+      const r = (ev.body as { response?: { error?: string } }).response;
+      t.items.push({ k: "note", id: `e${ev.seq}`, ts: ev.ts, text: `Claude Code refused the change: ${r?.error ?? "unknown error"}`, tone: "warn" });
     } else if (ev.kind === "cc.system" && m.subtype === "init") {
       if (m.model) t.model = m.model;
     } else if (ev.kind === "cc.system" && m.subtype === "task_notification") {

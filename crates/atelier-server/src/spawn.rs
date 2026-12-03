@@ -159,6 +159,7 @@ mod tests {
                 snapshot: None,
             },
             model: None,
+            effort: None,
             status,
             alive: false,
             pending: 0,

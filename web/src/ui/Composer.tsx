@@ -1,9 +1,22 @@
 import { createSignal, For, Show } from "solid-js";
+import type { AgentSettings } from "../gen/AgentSettings";
 import type { Image } from "../gen/Image";
+import { sameSettings } from "../lib/agentSettings";
 import { dataUrl, isImage, MAX_IMAGES, toImage } from "../lib/images";
+import { SettingsPicker } from "./SettingsPicker";
 
-export function Composer(props: { waiting: boolean; onSend: (text: string, images: Image[]) => Promise<unknown> }) {
+export function Composer(props: {
+  waiting: boolean;
+  /** The session's model and effort; the picker changes them from the next message on. */
+  settings: AgentSettings;
+  /** `settings` only when the person picked something other than the session's. */
+  onSend: (text: string, images: Image[], settings?: AgentSettings) => Promise<unknown>;
+}) {
   const [text, setText] = createSignal("");
+  // What the person picked, until a message carries it (then the session's row says the same).
+  const [picked, setPicked] = createSignal<AgentSettings | null>(null);
+  const settings = () => picked() ?? props.settings;
+  const changed = () => !sameSettings(settings(), props.settings);
   const [images, setImages] = createSignal<Image[]>([]);
   const [error, setError] = createSignal<string | null>(null);
   let el!: HTMLTextAreaElement;
@@ -38,7 +51,8 @@ export function Composer(props: { waiting: boolean; onSend: (text: string, image
     setImages([]);
     queueMicrotask(fit);
     try {
-      await props.onSend(t, imgs);
+      await props.onSend(t, imgs, changed() ? settings() : undefined);
+      setPicked(null);
     } catch (e) {
       setText(t); // give it back rather than lose it
       setImages(imgs);
@@ -96,6 +110,7 @@ export function Composer(props: { waiting: boolean; onSend: (text: string, image
             }
           }}
         />
+        <SettingsPicker value={settings()} changed={changed()} onChange={setPicked} />
         <button class="btn dark" disabled={!canSend()} onClick={() => void send()}>
           Send
         </button>

@@ -9,6 +9,9 @@
 //!   AskUserQuestion) to us as `control_request{subtype:"can_use_tool"}`; we
 //!   answer with `control_response`. Without it, prompts are auto-denied.
 //! - `control_request{subtype:"interrupt"}` ends the current turn.
+//! - `control_request{subtype:"set_model", model}` and `{subtype:"apply_flag_settings",
+//!   settings:{effortLevel}}` switch model and effort for later requests; `"default"` / `null` go back
+//!   to CC's own choice. An unknown model is refused; an unknown effort is not, so callers check it.
 //! - `--resume <id> --fork-session [--resume-session-at <msg uuid>]` forks.
 //!   (`--resume-session-at` is undocumented; keep its use here.)
 
@@ -21,8 +24,8 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use atelier_core::domain::{
-    AgentBackground, AgentKind, BackgroundTask, ExitReason, PermissionDecision, PermissionRequested, ProcessExited,
-    TurnEnded, TurnStarted,
+    AgentBackground, AgentKind, BackgroundTask, Effort, ExitReason, PermissionDecision, PermissionRequested,
+    ProcessExited, TurnEnded, TurnStarted,
 };
 use serde_json::{Value, json, value::RawValue};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -49,6 +52,8 @@ const READ_ONLY_NOTE: &str =
 /// How long a stopping process gets before it is killed.
 const GRACE: Duration = Duration::from_secs(3);
 const STDERR_TAIL_LINES: usize = 20;
+/// How long a settings change may hold up the message after it. CC answers at once when idle.
+const ACK_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone)]
 pub struct ClaudeCode {
@@ -100,6 +105,9 @@ impl ClaudeCode {
         };
         if let Some(model) = &spec.model {
             cmd.args(["--model", model]);
+        }
+        if let Some(effort) = spec.effort {
+            cmd.args(["--effort", effort.as_str()]);
         }
         let mut append: Vec<&str> = Vec::new();
         if spec.read_only {
@@ -159,7 +167,11 @@ impl AgentDriver for ClaudeCode {
         let pending: Pending = Arc::default();
         let tail: Arc<Mutex<VecDeque<String>>> = Arc::default();
 
-        tokio::spawn(write_stdin(stdin, cmd_rx, line_rx, pending.clone(), stopping.clone(), kill_tx));
+        // Our own control requests waiting for CC's answer (request id → waiter).
+        let acks: Acks = Arc::default();
+        let applied = Applied { model: spec.model.clone(), effort: spec.effort };
+        let stdin = Stdin { stdin, lines: line_rx, acks: acks.clone(), applied };
+        tokio::spawn(write_stdin(stdin, cmd_rx, pending.clone(), stopping.clone(), kill_tx));
 
         let tail_w = tail.clone();
         tokio::spawn(async move {
@@ -177,7 +189,7 @@ impl AgentDriver for ClaudeCode {
         let reader = {
             let ev_tx = ev_tx.clone();
             let known = native_id.clone();
-            tokio::spawn(read_stdout(stdout, ev_tx, line_tx, pending, known))
+            tokio::spawn(read_stdout(stdout, ev_tx, line_tx, pending, acks, known))
         };
 
         tokio::spawn(async move {
@@ -206,6 +218,66 @@ impl AgentDriver for ClaudeCode {
 }
 
 type Pending = Arc<Mutex<HashMap<String, Value>>>;
+/// Waiters for the `control_response` to one of our requests; told whether it succeeded.
+type Acks = Arc<Mutex<HashMap<String, oneshot::Sender<bool>>>>;
+
+/// The model and effort CC is using, as far as we've told it.
+#[derive(Debug, Clone, PartialEq)]
+struct Applied {
+    model: Option<String>,
+    effort: Option<Effort>,
+}
+
+/// The writing end: stdin, the replies the reader wants written, and our requests awaiting answers.
+struct Stdin {
+    stdin: ChildStdin,
+    lines: mpsc::UnboundedReceiver<String>,
+    acks: Acks,
+    applied: Applied,
+}
+
+impl Stdin {
+    /// Send what differs from `want` and wait (bounded) for CC to take it, so the message written next runs
+    /// with it. Replies the reader queues meanwhile still go out: CC may be mid-turn and waiting on one.
+    async fn configure(&mut self, want: Applied) -> std::io::Result<()> {
+        let mut requests = Vec::new();
+        if want.model != self.applied.model {
+            let model = want.model.clone().unwrap_or_else(|| "default".into());
+            requests.push((json!({ "subtype": "set_model", "model": model }), true));
+        }
+        if want.effort != self.applied.effort {
+            let effort = want.effort.map(Effort::as_str);
+            requests.push((json!({ "subtype": "apply_flag_settings", "settings": { "effortLevel": effort } }), false));
+        }
+        let deadline = tokio::time::sleep(ACK_TIMEOUT);
+        tokio::pin!(deadline);
+        for (request, is_model) in requests {
+            let id = uuid::Uuid::now_v7().to_string();
+            let (tx, mut rx) = oneshot::channel();
+            self.acks.lock().unwrap().insert(id.clone(), tx);
+            let line = json!({ "type": "control_request", "request_id": id, "request": request });
+            write_line(&mut self.stdin, &line.to_string()).await?;
+            let ok = loop {
+                tokio::select! {
+                    ok = &mut rx => break ok.unwrap_or(false),
+                    Some(line) = self.lines.recv() => write_line(&mut self.stdin, &line).await?,
+                    _ = &mut deadline => {
+                        tracing::warn!("claude: no answer to {request}");
+                        self.acks.lock().unwrap().remove(&id);
+                        break false;
+                    }
+                }
+            };
+            // A refused change leaves CC as it was; the next message tries again.
+            match (ok, is_model) {
+                (true, true) => self.applied.model = want.model.clone(),
+                (true, false) => self.applied.effort = want.effort,
+                (false, _) => {}
+            }
+        }
+        Ok(())
+    }
+}
 
 /// A plain string for text alone; content blocks (images first, as the API prefers) when there are pictures.
 fn user_content(text: String, images: &[atelier_core::domain::Image]) -> serde_json::Value {
@@ -223,22 +295,27 @@ fn user_content(text: String, images: &[atelier_core::domain::Image]) -> serde_j
 }
 
 async fn write_stdin(
-    mut stdin: ChildStdin,
+    mut w: Stdin,
     mut cmds: mpsc::UnboundedReceiver<AgentCmd>,
-    mut lines: mpsc::UnboundedReceiver<String>,
     pending: Pending,
     stopping: Arc<AtomicBool>,
     kill: oneshot::Sender<()>,
 ) {
     loop {
         let line = tokio::select! {
-            Some(line) = lines.recv() => line,
+            Some(line) = w.lines.recv() => line,
             cmd = cmds.recv() => match cmd {
                 Some(AgentCmd::Send { text, images }) => json!({
                     "type": "user",
                     "message": { "role": "user", "content": user_content(text, &images) },
                 })
                 .to_string(),
+                Some(AgentCmd::Configure { model, effort }) => {
+                    if w.configure(Applied { model, effort }).await.is_err() {
+                        break;
+                    }
+                    continue;
+                }
                 Some(AgentCmd::Interrupt) => json!({
                     "type": "control_request",
                     "request_id": uuid::Uuid::now_v7().to_string(),
@@ -252,13 +329,13 @@ async fn write_stdin(
                 Some(AgentCmd::Shutdown) | None => break,
             },
         };
-        if write_line(&mut stdin, &line).await.is_err() {
+        if write_line(&mut w.stdin, &line).await.is_err() {
             break; // process is gone; the exit is reported by the wait task
         }
     }
     // Closing stdin asks CC to finish; the wait task kills it after GRACE.
     stopping.store(true, Ordering::Release);
-    drop(stdin);
+    drop(w);
     let _ = kill.send(());
 }
 
@@ -299,6 +376,7 @@ async fn read_stdout(
     events: mpsc::Sender<DriverEvent>,
     replies: mpsc::UnboundedSender<String>,
     pending: Pending,
+    acks: Acks,
     mut known_id: Option<String>,
 ) {
     let mut lines = BufReader::new(stdout).lines();
@@ -321,7 +399,7 @@ async fn read_stdout(
                 continue;
             }
         };
-        for ev in classify(msg, &mut known_id, &pending, &replies) {
+        for ev in classify(msg, &mut known_id, &pending, &acks, &replies) {
             if events.send(ev).await.is_err() {
                 return; // nobody is listening any more
             }
@@ -335,6 +413,7 @@ fn classify(
     mut msg: Value,
     known_id: &mut Option<String>,
     pending: &Pending,
+    acks: &Acks,
     replies: &mpsc::UnboundedSender<String>,
 ) -> Vec<DriverEvent> {
     let ty = msg.get("type").and_then(Value::as_str).unwrap_or("unknown").to_owned();
@@ -400,7 +479,19 @@ fn classify(
                 }
             }
         }
-        "control_response" | "keep_alive" => {} // acks of our own requests
+        "control_response" => {
+            let response = msg.get("response");
+            let id = response.and_then(|r| r.get("request_id")).and_then(Value::as_str).unwrap_or_default();
+            let ok = response.and_then(|r| r.get("subtype")).and_then(Value::as_str) == Some("success");
+            if let Some(waiter) = acks.lock().unwrap().remove(id) {
+                // A refused settings change (an unknown model) is worth showing; acks of the rest are noise.
+                if !ok {
+                    out.push(DriverEvent::Raw { kind: format!("{NS}.control_response"), body: raw(&msg) });
+                }
+                let _ = waiter.send(ok);
+            }
+        }
+        "keep_alive" => {}
         _ => out.push(DriverEvent::Raw { kind: format!("{NS}.{ty}"), body: raw(&msg) }),
     }
     out

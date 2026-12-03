@@ -1,6 +1,8 @@
 import { createSignal, For, Show } from "solid-js";
+import type { Effort } from "../gen/Effort";
 import type { ProjectRow } from "../gen/ProjectRow";
 import type { WorkspaceMode } from "../gen/WorkspaceMode";
+import { EFFORTS, effortLabel, MODELS } from "../lib/agentSettings";
 import { go } from "../lib/router";
 import { takePrefill, type Source } from "../lib/review";
 import { useApp } from "./context";
@@ -15,6 +17,7 @@ export function NewSession(props: { project: ProjectRow }) {
   const [choice, setChoice] = createSignal<Choice>(pre?.source ?? (props.project.is_git ? "worktree" : "direct"));
   const [from, setFrom] = createSignal(pre?.from ?? "");
   const [model, setModel] = createSignal("");
+  const [effort, setEffort] = createSignal<Effort | "">("");
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
@@ -50,6 +53,7 @@ export function NewSession(props: { project: ProjectRow }) {
         from: needsFrom() ? from() : undefined,
         title: pre?.title || undefined,
         model: model() || undefined,
+        effort: effort() || undefined,
       })) as { id: string };
       go({ name: "sessions", project: props.project.id, session: res.id });
     } catch (err) {
@@ -113,10 +117,14 @@ export function NewSession(props: { project: ProjectRow }) {
           Model
           <select class="field" value={model()} onChange={(e) => setModel(e.currentTarget.value)}>
             <option value="">default</option>
-            <option value="fable">Fable</option>
-            <option value="opus">Opus</option>
-            <option value="sonnet">Sonnet</option>
-            <option value="haiku">Haiku</option>
+            <For each={MODELS}>{(m) => <option value={m.value}>{m.label}</option>}</For>
+          </select>
+        </label>
+        <label>
+          Effort
+          <select class="field" value={effort()} onChange={(e) => setEffort(e.currentTarget.value as Effort | "")}>
+            <option value="">default</option>
+            <For each={EFFORTS}>{(e) => <option value={e}>{effortLabel(e)}</option>}</For>
           </select>
         </label>
         <span class="grow" />

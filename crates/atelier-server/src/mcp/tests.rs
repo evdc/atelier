@@ -45,6 +45,7 @@ async fn session(app: &App, project: &ProjectId, title: &str) -> SessionId {
             snapshot: None,
         },
         model: None,
+        effort: None,
         origin: None,
         started_at: None,
         parent: None,

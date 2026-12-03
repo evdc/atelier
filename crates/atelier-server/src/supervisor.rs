@@ -15,7 +15,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use atelier_core::domain::*;
 use atelier_core::{Actor, NewEvent, Seq, SessionId};
 use atelier_driver::{AgentCmd, AgentDriver, DriverEvent, McpEndpoint, Resume, StartSpec};
-use atelier_proto::{SessionRow, SessionStatus};
+use atelier_proto::{AgentSettings, SessionRow, SessionStatus};
 use atelier_store::Store;
 use serde_json::value::RawValue;
 use tokio::sync::{broadcast, mpsc};
@@ -180,7 +180,8 @@ impl Supervisor {
         Ok(())
     }
 
-    /// Append a message from `actor` and deliver it, starting the agent if needed.
+    /// Append a message from `actor` and deliver it, starting the agent if needed. `settings`, when they differ
+    /// from the session's, are logged first and apply from this message on.
     pub async fn send(
         &self,
         s: &SessionRow,
@@ -188,11 +189,25 @@ impl Supervisor {
         cause: Option<Seq>,
         text: String,
         images: Vec<Image>,
+        settings: Option<AgentSettings>,
     ) -> Result<()> {
+        let mut events = Vec::with_capacity(2);
+        let mut s = s;
+        let changed;
+        if let Some(want) = settings.filter(|w| w.model != s.model || w.effort != s.effort) {
+            let body = SessionConfigured { model: want.model.clone(), effort: want.effort };
+            let mut ev = NewEvent::new(s.stream.clone(), actor.clone(), &body);
+            ev.cause = cause;
+            events.push(ev);
+            // The row is re-read only after the append; start (or switch) the agent with what was asked.
+            changed = SessionRow { model: want.model, effort: want.effort, ..s.clone() };
+            s = &changed;
+        }
         let mut msg =
             NewEvent::new(s.stream.clone(), actor, &UserMessage { text: text.clone(), images: images.clone() });
         msg.cause = cause;
-        self.deliver(s, msg, text, images, false).await
+        events.push(msg);
+        self.deliver(s, events, text, images, false).await
     }
 
     /// Log a message from session `msg.from` and deliver it to `s` as a new turn, with `text` (the envelope)
@@ -206,7 +221,7 @@ impl Supervisor {
     ) -> Result<()> {
         let mut ev = NewEvent::new(s.stream.clone(), Actor::Agent(msg.from.clone()), &msg);
         ev.cause = cause;
-        self.deliver(s, ev, text, Vec::new(), true).await
+        self.deliver(s, vec![ev], text, Vec::new(), true).await
     }
 
     /// The path both kinds of message share: log it, start the agent if needed, write it to the agent's stdin.
@@ -215,7 +230,7 @@ impl Supervisor {
     async fn deliver(
         &self,
         s: &SessionRow,
-        event: NewEvent,
+        events: Vec<NewEvent>,
         text: String,
         images: Vec<Image>,
         wait_for_turn: bool,
@@ -224,7 +239,7 @@ impl Supervisor {
             bail!("session is archived");
         }
         self.wait_stopped(&s.id).await?;
-        self.inner.store.append_one(event).await?;
+        self.inner.store.append(events).await?;
         let cmds = self.ensure_running(s).await?;
         {
             let mut actors = self.inner.actors.lock().unwrap();
@@ -236,6 +251,8 @@ impl Supervisor {
                 p.turn_active = true;
             }
         }
+        // A no-op unless the settings changed while the process was running.
+        let _ = cmds.send(AgentCmd::Configure { model: s.model.clone(), effort: s.effort });
         cmds.send(AgentCmd::Send { text, images }).map_err(|_| anyhow!("agent exited before receiving the message"))
     }
 
@@ -341,6 +358,7 @@ impl Supervisor {
             cwd: PathBuf::from(&s.workspace.path),
             resume,
             model: s.model.clone(),
+            effort: s.effort,
             read_only: s.workspace.mode == WorkspaceMode::Shared,
             mcp: None,
             system_append: None,

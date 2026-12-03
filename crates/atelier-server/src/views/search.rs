@@ -373,6 +373,7 @@ mod tests {
                     snapshot: None,
                 },
                 model: None,
+                effort: None,
                 origin: None,
                 started_at: None,
                 parent: None,

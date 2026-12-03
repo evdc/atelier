@@ -1269,8 +1269,13 @@ async fn hops_stop_ping_pong_and_a_person_resets_them() {
     c.until(|m| session_row_matches(m, |r| r["id"] == b.as_str() && r["status"] == "waiting")).await;
 
     let send = |from: &str, to: &str| {
-        let call =
-            Call::SessionSend { session: SessionId::from(to), text: "again".into(), refs: vec![], images: vec![] };
+        let call = Call::SessionSend {
+            session: SessionId::from(to),
+            text: "again".into(),
+            refs: vec![],
+            images: vec![],
+            settings: None,
+        };
         let (app, from) = (app.clone(), SessionId::from(from));
         async move { atelier_server::rpc::handle(&app, Actor::Agent(from), None, call).await }
     };
@@ -1885,4 +1890,123 @@ async fn terminals_run_a_shell_stream_with_credit_and_end() {
     c.rpc("terminal.close", json!({"term": t2})).await;
     c.until_after(mark, |m| m["t"] == "term_exit" && m["term"] == t2).await;
     c.until_after(mark, |m| m["t"] == "snapshot" && m["watch"] == 9 && m["rows"] == json!([])).await;
+}
+
+/// Allow the latest permission request and wait for the turn it holds up to end.
+/// Each turn of the fake asks once, so turn `turns` is held up by the `turns`th request.
+async fn finish_turn(c: &mut Client, sid: &Value, turns: usize) {
+    let requests = |c: &Client| -> Vec<Value> {
+        let all = c.seen.iter().filter(|m| m["t"] == "events").flat_map(kinds_in);
+        all.filter(|(k, _)| k == "permission.requested").map(|(_, b)| b["request_id"].clone()).collect()
+    };
+    while requests(c).len() < turns {
+        c.until(|m| m["t"] == "events").await;
+    }
+    let request_id = requests(c)[turns - 1].clone();
+    c.rpc("session.answer", json!({"session": sid, "request_id": request_id, "decision": {"behavior": "allow"}})).await;
+    c.until(|m| session_row_matches(m, |r| r["id"] == *sid && r["status"] == "idle" && r["turns"] == turns)).await;
+}
+
+#[tokio::test]
+async fn model_and_effort_change_per_message() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]);
+    let (app, addr) = boot(tmp.path(), Duration::from_secs(3600)).await;
+    let mut c = Client::connect(addr, "secret").await;
+    let project = c.rpc("project.add", json!({"path": repo.to_str().unwrap()})).await["id"].clone();
+    c.send(json!({"t": "watch", "id": 2, "view": "sessions", "scope": project})).await;
+    c.until(|m| m["t"] == "snapshot" && m["watch"] == 2).await;
+
+    let created = c
+        .rpc("session.create", json!({"project": project, "prompt": "first", "model": "sonnet", "effort": "low"}))
+        .await;
+    let (sid, stream) = (created["id"].clone(), created["stream"].as_str().unwrap().to_owned());
+    c.send(json!({"t": "sub", "id": 3, "filter": {"stream": stream}, "from": 1})).await;
+    c.until(|m| m["t"] == "live" && m["sub"] == 3).await;
+    let row = c.until_after(0, |m| session_row_matches(m, |r| r["id"] == sid && r["alive"] == true)).await;
+    assert_eq!((&row["upsert"][0]["model"], &row["upsert"][0]["effort"]), (&json!("sonnet"), &json!("low")));
+    let wpath = Path::new(row["upsert"][0]["workspace"]["path"].as_str().unwrap()).to_owned();
+    let gitdir = git_out_path(&wpath, "--git-dir");
+    let args = std::fs::read_to_string(gitdir.join("atelier-fake-args")).unwrap();
+    assert!(args.contains("--model sonnet") && args.contains("--effort low"), "{args}");
+    finish_turn(&mut c, &sid, 1).await;
+
+    // Switched on the live process, before the message's turn begins.
+    let send = |text: &str, settings: Value| json!({"session": sid, "text": text, "settings": settings});
+    c.rpc("session.send", send("second", json!({"model": "opus", "effort": "high"}))).await;
+    let row = c.until(|m| session_row_matches(m, |r| r["id"] == sid && r["model"] == "opus")).await;
+    assert_eq!(row["upsert"][0]["effort"], "high");
+    finish_turn(&mut c, &sid, 2).await;
+    // The same settings again change nothing; a blank model and no effort are the defaults.
+    c.rpc("session.send", send("third", json!({"model": "opus", "effort": "high"}))).await;
+    finish_turn(&mut c, &sid, 3).await;
+    c.rpc("session.send", send("fourth", json!({"model": " ", "effort": null}))).await;
+    finish_turn(&mut c, &sid, 4).await;
+    // A model the agent refuses: the refusal is logged and the turn runs on what it had.
+    c.rpc("session.send", send("fifth", json!({"model": "nonsense"}))).await;
+    finish_turn(&mut c, &sid, 5).await;
+
+    // A stopped process starts again with the newest settings.
+    c.rpc("session.stop", json!({"session": sid})).await;
+    c.until(|m| session_row_matches(m, |r| r["id"] == sid && r["alive"] == false)).await;
+    c.rpc("session.send", send("sixth", json!({"model": "haiku", "effort": "max"}))).await;
+    finish_turn(&mut c, &sid, 6).await;
+
+    let turns = std::fs::read_to_string(gitdir.join("atelier-fake-turns")).unwrap();
+    assert_eq!(
+        turns.lines().collect::<Vec<_>>(),
+        ["sonnet low", "opus high", "opus high", "default default", "default default", "haiku max"]
+    );
+    let events: Vec<(String, Value)> = c.seen.iter().filter(|m| m["t"] == "events").flat_map(kinds_in).collect();
+    let configured: Vec<&Value> = events.iter().filter(|(k, _)| k == "session.configured").map(|(_, b)| b).collect();
+    assert_eq!(
+        configured,
+        [
+            &json!({"model": "opus", "effort": "high"}),
+            &json!({}),
+            &json!({"model": "nonsense"}),
+            &json!({"model": "haiku", "effort": "max"})
+        ]
+    );
+    // Each change sits right before the message it came with.
+    let at = events.iter().position(|(k, _)| k == "session.configured").unwrap();
+    assert_eq!((events[at + 1].0.as_str(), events[at + 1].1["text"].as_str()), ("user.message", Some("second")));
+    let refusals = events.iter().filter(|(k, b)| k == "cc.control_response" && b["response"]["subtype"] == "error");
+    assert_eq!(refusals.count(), 1);
+
+    c.rpc("session.stop", json!({"session": sid})).await;
+    c.until(|m| session_row_matches(m, |r| r["alive"] == false)).await;
+    drop(c);
+    app.supervisor.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_project_made_a_repository_later_can_have_worktrees() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("plain");
+    std::fs::create_dir(&dir).unwrap();
+    let (_app, addr) = boot(tmp.path(), Duration::from_secs(600)).await;
+    let mut c = Client::connect(addr, "secret").await;
+
+    c.send(json!({"t": "watch", "id": 1, "view": "projects"})).await;
+    c.until(|m| m["t"] == "snapshot").await;
+    let project = c.rpc("project.add", json!({"path": dir.to_str().unwrap()})).await["id"].clone();
+    let patch = c.until(|m| m["t"] == "patch" && m["watch"] == 1).await;
+    assert_eq!(patch["upsert"][0]["is_git"], false);
+    let err = rpc_err(&mut c, "session.create", json!({"project": project, "prompt": "hi"})).await;
+    assert!(err.contains("not a git repository"), "{err}");
+
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]);
+    // The watcher notices `.git` appearing and records it.
+    c.until(|m| m["t"] == "patch" && m["watch"] == 1 && m["upsert"][0]["is_git"] == true).await;
+
+    c.send(json!({"t": "watch", "id": 2, "view": "sessions", "scope": project})).await;
+    c.until(|m| m["t"] == "snapshot" && m["watch"] == 2).await;
+    c.rpc("session.create", json!({"project": project, "prompt": "hi"})).await;
+    let row = c.until(|m| session_row_matches(m, |r| r["workspace"]["mode"] == "worktree")).await;
+    assert!(Path::new(row["upsert"][0]["workspace"]["path"].as_str().unwrap()).join(".git").exists());
 }

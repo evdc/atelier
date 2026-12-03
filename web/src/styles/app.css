@@ -1496,6 +1496,52 @@
 .menu-list button:focus-visible {
   background: var(--wash);
 }
+.menu-list.up {
+  top: auto;
+  bottom: 100%;
+  margin: 0 0 6px;
+}
+
+/* The composer's model/effort picker: as quiet as the placeholder until something is picked. */
+.pick {
+  align-self: stretch;
+}
+.pick-btn {
+  all: unset;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px;
+  font: 12px var(--f-mono);
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.pick-btn:hover,
+.pick-btn:focus-visible,
+.pick-btn[aria-expanded="true"] {
+  color: var(--ink);
+}
+/* Picked, not yet sent: it applies from the next message. */
+.pick-btn.changed {
+  color: var(--gold);
+}
+.pick .menu-list {
+  min-width: 170px;
+}
+.pick-h {
+  padding: 7px 12px 3px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.pick .menu-list button[aria-checked="true"]::before {
+  content: "✓";
+  margin-left: -10px;
+  width: 10px;
+  display: inline-block;
+}
 
 .side-h {
   display: flex;

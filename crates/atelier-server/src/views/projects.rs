@@ -1,6 +1,6 @@
 use anyhow::Result;
 use atelier_core::Event;
-use atelier_core::domain::{ProjectAdded, ProjectRemoved};
+use atelier_core::domain::{ProjectAdded, ProjectGitChanged, ProjectRemoved};
 use atelier_proto::ProjectRow;
 use atelier_store::{Change, Projection};
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -16,7 +16,7 @@ impl Projection for Projects {
         "projects"
     }
     fn version(&self) -> u32 {
-        1
+        2
     }
     fn migrate(&self, db: &Connection) -> rusqlite::Result<()> {
         db.execute_batch(
@@ -43,6 +43,9 @@ impl Projection for Projects {
             out.push(Change::new(VIEW, p.id.0, None));
         } else if let Some(p) = parse::<ProjectRemoved>(ev) {
             db.execute("UPDATE projects SET removed = 1 WHERE id = ?1", [p.id.as_str()])?;
+            out.push(Change::new(VIEW, p.id.0, None));
+        } else if let Some(p) = parse::<ProjectGitChanged>(ev) {
+            db.execute("UPDATE projects SET is_git = ?2 WHERE id = ?1", params![p.id.as_str(), p.is_git])?;
             out.push(Change::new(VIEW, p.id.0, None));
         }
         Ok(())

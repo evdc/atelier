@@ -9,8 +9,10 @@ import type { AgentMessage } from "../gen/AgentMessage";
 import type { PermissionAnswered } from "../gen/PermissionAnswered";
 import type { PermissionRequested } from "../gen/PermissionRequested";
 import type { ProcessExited } from "../gen/ProcessExited";
+import type { SessionConfigured } from "../gen/SessionConfigured";
 import type { TurnEnded } from "../gen/TurnEnded";
 import type { UserMessage } from "../gen/UserMessage";
+import { settingsSentence } from "../lib/agentSettings";
 import { claude } from "./claude";
 import type { PermissionSuggestion, Transcript } from "./model";
 
@@ -48,6 +50,11 @@ export function fold(t: Transcript, ev: Event) {
     case "agent.message": {
       const b = ev.body as AgentMessage;
       t.items.push({ k: "message", id, ts: ev.ts, from: b.from, text: b.text, refs: b.refs ?? [] });
+      return;
+    }
+    case "session.configured": {
+      const b = ev.body as SessionConfigured;
+      t.items.push({ k: "note", id, ts: ev.ts, text: settingsSentence({ model: b.model ?? null, effort: b.effort ?? null }), tone: "quiet" });
       return;
     }
     case "user.interrupt":

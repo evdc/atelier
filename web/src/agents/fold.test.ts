@@ -168,4 +168,15 @@ describe("fold", () => {
     fold(t, ev("user.message", { text: "plain" }, "user"));
     expect(t.items.map((i) => (i.k === "user" ? i.images.length : -1))).toEqual([1, 0]);
   });
+  it("notes settings changes and refused ones", () => {
+    const t = emptyTranscript();
+    fold(t, ev("session.configured", { model: "opus", effort: "xhigh" }, "user"));
+    fold(t, ev("session.configured", {}, "user"));
+    fold(t, ev("cc.control_response", { type: "control_response", response: { subtype: "error", error: "Model 'x' not found" } }));
+    expect(t.items.map((i) => (i.k === "note" ? [i.text, i.tone] : i.k))).toEqual([
+      ["Switched to Opus, extra high effort", "quiet"],
+      ["Switched to the default model, default effort", "quiet"],
+      ["Claude Code refused the change: Model 'x' not found", "warn"],
+    ]);
+  });
 });

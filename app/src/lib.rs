@@ -7,7 +7,7 @@
 //!   the config it stored in `localStorage` (Settings).
 //!
 //! The UI talks to the server over WebSocket on both. The few Tauri commands (desktop only) exist because they must act on the client machine:
-//! `open_path` ("open this in my terminal/editor/Finder"), `server_status`/`server_restart` (the local server's launchd job)
+//! `open_path` ("open this in my terminal/editor/Finder"), `server_status`/`server_restart` (the local server's launchd job), `set_remote` (which server the next launch uses)
 //! and `set_badge_count` (the dock badge).
 
 #[cfg(desktop)]
@@ -28,6 +28,7 @@ pub fn run() {
         open::open_path,
         server::server_status,
         server::server_restart,
+        server::set_remote,
         badge::set_badge_count
     ]);
     builder

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { href, parse } from "./routes";
+import { href, parentDir, parse } from "./routes";
 
 describe("session routes", () => {
   it("round-trips a position in the session (`?at=<seq>`)", () => {
@@ -38,6 +38,11 @@ describe("doc routes", () => {
     expect(href({ name: "docs", project: "p" })).toBe("#/p/p/doc");
     expect(parse("#/p/p/doc")).toEqual({ name: "docs", project: "p" });
     expect(parse("#/p/p/doc/")).toEqual({ name: "docs", project: "p" });
+    expect(href({ name: "docs", project: "p", dir: "a b/c" })).toBe("#/p/p/doc?dir=a+b%2Fc");
+    expect(parse("#/p/p/doc?dir=a+b%2Fc")).toEqual({ name: "docs", project: "p", dir: "a b/c" });
+    expect(parse("#/p/p/doc?dir=")).toEqual({ name: "docs", project: "p", dir: "" });
+    expect(parentDir("a/b/c.md")).toBe("a/b");
+    expect(parentDir("c.md")).toBe("");
   });
 });
 

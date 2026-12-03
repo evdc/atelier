@@ -41,3 +41,47 @@ export function byFolder(paths: string[]): [string, string[]][] {
   }
   return [...m].sort(([a], [b]) => (a === "" ? -1 : b === "" ? 1 : a < b ? -1 : a > b ? 1 : 0));
 }
+
+/** One line of the file tree. */
+export type FileRow = { path: string; name: string; depth: number; dir: boolean; open: boolean };
+
+/** Folder → its child folders and files (paths, sorted), from a flat list of file paths. */
+export type Tree = Map<string, { dirs: string[]; files: string[] }>;
+
+export function buildTree(paths: string[]): Tree {
+  const t: Tree = new Map([["", { dirs: [], files: [] }]]);
+  const node = (d: string) => {
+    let n = t.get(d);
+    if (!n) t.set(d, (n = { dirs: [], files: [] }));
+    return n;
+  };
+  for (const p of [...new Set(paths)].sort()) {
+    const parts = p.split("/");
+    for (let i = 1; i < parts.length; i++) {
+      const dir = parts.slice(0, i).join("/");
+      if (!t.has(dir)) node(parts.slice(0, i - 1).join("/")).dirs.push(dir);
+      node(dir);
+    }
+    node(parts.slice(0, -1).join("/")).files.push(p);
+  }
+  for (const n of t.values()) n.dirs.sort();
+  return t;
+}
+
+/** The tree's visible lines: folders before files, the children of `open` folders shown. */
+export function treeRows(t: Tree, open: ReadonlySet<string>): FileRow[] {
+  const out: FileRow[] = [];
+  const name = (p: string) => p.slice(p.lastIndexOf("/") + 1);
+  const walk = (dir: string, depth: number) => {
+    const n = t.get(dir);
+    if (!n) return;
+    for (const d of n.dirs) {
+      const o = open.has(d);
+      out.push({ path: d, name: name(d), depth, dir: true, open: o });
+      if (o) walk(d, depth + 1);
+    }
+    for (const f of n.files) out.push({ path: f, name: name(f), depth, dir: false, open: false });
+  };
+  walk("", 0);
+  return out;
+}

@@ -83,6 +83,39 @@ fn parse_remote(text: &str) -> Result<Target, String> {
     Ok(Target { url: ws_url(&f.url)?, token })
 }
 
+/// Writes (or, with no `url`, removes) `<home>/remote.json`, so the next launch connects to that server instead of
+/// starting a local one. The Settings panel calls this when someone picks a server.
+#[tauri::command]
+pub fn set_remote(url: Option<String>, token: Option<String>) -> Result<(), String> {
+    let path = local::home().ok_or("no home directory")?.join(REMOTE_FILE);
+    let Some(url) = url else {
+        return match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        };
+    };
+    let token = token.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
+    let body = serde_json::json!({ "url": ws_url(&url)?, "token": token });
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    // The token is a credential: create the file private from the start.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&path)
+            .map_err(|e| e.to_string())?;
+        std::io::Write::write_all(&mut f, body.to_string().as_bytes()).map_err(|e| e.to_string())
+    }
+    #[cfg(not(unix))]
+    std::fs::write(&path, body.to_string()).map_err(|e| e.to_string())
+}
+
 /// Mirrors `normalizeServerUrl` in `web/src/lib/server.ts` (port 7747 and path `/ws` by default).
 fn ws_url(input: &str) -> Result<String, String> {
     let s = input.trim();

@@ -297,9 +297,9 @@ pub async fn handle(app: &App, actor: Actor, cause: Option<Seq>, call: Call) -> 
             let root = read_root(app, &project, session.as_ref()).await?;
             Ok(serde_json::to_value(files::read_inside(std::path::Path::new(&root), &path).await?)?)
         }
-        Call::FileList { project, session } => {
+        Call::FileList { project, session, all } => {
             let root = read_root(app, &project, session.as_ref()).await?;
-            Ok(serde_json::to_value(files::list_docs(std::path::Path::new(&root)).await?)?)
+            Ok(serde_json::to_value(files::list(std::path::Path::new(&root), all.unwrap_or(false)).await?)?)
         }
         Call::SearchQuery { q, project, limit } => {
             let limit = limit.unwrap_or(30).clamp(1, 100) as usize;

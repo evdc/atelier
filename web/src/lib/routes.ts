@@ -11,7 +11,7 @@
 //   #/p/<project>/tickets      the project's ticket board
 //   #/p/<project>/tickets/<id> ... with that ticket's details open over it
 //   #/p/<project>/s/<session>  one session
-//   #/p/<project>/doc          the project's documents
+//   #/p/<project>/doc          the project's files (`?dir=` shows that folder)
 //   #/p/<project>/doc/<path…>  one file (`?session=` reads it from that session's worktree; `?h=` scrolls to a heading)
 
 export type Route =
@@ -21,7 +21,7 @@ export type Route =
   | { name: "new" }
   | { name: "search"; q: string; project?: string }
   | { name: "tickets"; project: string; ticket?: string }
-  | { name: "docs"; project: string }
+  | { name: "docs"; project: string; dir?: string }
   | { name: "doc"; project: string; path: string; session?: string; anchor?: string }
   | { name: "sessions"; project: string; session?: string; creating?: boolean; at?: number };
 
@@ -42,7 +42,7 @@ export function parse(hash: string): Route {
     }
     if (parts[2] === "tickets") return parts[3] ? { name: "tickets", project, ticket: parts[3] } : { name: "tickets", project };
     if (parts[2] === "doc") {
-      if (parts.length < 4) return { name: "docs", project };
+      if (parts.length < 4) return q.has("dir") ? { name: "docs", project, dir: q.get("dir")! } : { name: "docs", project };
       const r: Route = { name: "doc", project, path: parts.slice(3).join("/") };
       if (q.get("session")) r.session = q.get("session")!;
       if (q.get("h")) r.anchor = q.get("h")!;
@@ -70,7 +70,7 @@ export function href(r: Route): string {
   }
   const p = `#/p/${encodeURIComponent(r.project)}`;
   if (r.name === "tickets") return r.ticket ? `${p}/tickets/${encodeURIComponent(r.ticket)}` : `${p}/tickets`;
-  if (r.name === "docs") return `${p}/doc`;
+  if (r.name === "docs") return r.dir === undefined ? `${p}/doc` : `${p}/doc?${new URLSearchParams({ dir: r.dir })}`;
   if (r.name === "doc") {
     const q = new URLSearchParams();
     if (r.session) q.set("session", r.session);
@@ -99,3 +99,6 @@ export function tabOf(r: Route, prev: Tab): Tab {
 }
 
 export const NARROW = "(max-width: 760px)";
+
+/** The folder holding `path` (`""` for the root). */
+export const parentDir = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"), 0));

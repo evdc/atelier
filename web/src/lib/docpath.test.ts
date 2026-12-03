@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byFolder, isLive, resolveLink } from "./docpath";
+import { buildTree, byFolder, isLive, resolveLink, treeRows } from "./docpath";
 
 describe("resolveLink", () => {
   it("resolves against the document's directory", () => {
@@ -31,5 +31,16 @@ describe("docs", () => {
       [".atelier/n", [".atelier/n/x.md"]],
       ["docs", ["docs/a.md", "docs/b.md"]],
     ]);
+  });
+});
+
+describe("file tree", () => {
+  const t = buildTree(["README.md", "web/src/a.ts", "crates/x/lib.rs", "web/b.md", "crates/x/lib.rs", "Cargo.toml"]);
+  const show = (open: string[]) => treeRows(t, new Set(open)).map((r) => `${"  ".repeat(r.depth)}${r.name}${r.dir ? "/" : ""}`);
+  it("lists folders first, closed by default", () => {
+    expect(show([])).toEqual(["crates/", "web/", "Cargo.toml", "README.md"]);
+  });
+  it("shows the children of open folders only", () => {
+    expect(show(["web", "web/src", "crates/x"])).toEqual(["crates/", "web/", "  src/", "    a.ts", "  b.md", "Cargo.toml", "README.md"]);
   });
 });

@@ -447,7 +447,7 @@ async fn git_env(dir: &Path, env: &[(&str, &str)], args: &[&str]) -> Result<Stri
 }
 
 /// Like [`git`] but keeps whitespace (diffs end in a newline that matters).
-async fn git_raw(dir: &Path, args: &[&str]) -> Result<String> {
+pub(crate) async fn git_raw(dir: &Path, args: &[&str]) -> Result<String> {
     git_env_raw(dir, &[], args).await
 }
 

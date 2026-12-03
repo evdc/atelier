@@ -83,7 +83,8 @@
   align-items: center;
   gap: 12px;
 }
-.foot button.gear {
+.foot button.gear,
+.foot button.conn {
   border: 0;
   background: none;
   padding: 0;
@@ -92,7 +93,8 @@
   font-size: inherit;
   color: inherit;
 }
-.foot button.gear:hover {
+.foot button.gear:hover,
+.foot button.conn:hover {
   color: var(--ink);
 }
 .settings-local {

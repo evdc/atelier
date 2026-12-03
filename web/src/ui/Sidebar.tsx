@@ -71,7 +71,7 @@ export function Sidebar() {
                 classList={{ on: route().name === "docs" || route().name === "doc" }}
                 href={href({ name: "docs", project: p().id })}
               >
-                <span>Docs</span>
+                <span>Files</span>
               </a>
             </>
           )}

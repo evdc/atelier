@@ -3,4 +3,8 @@
 /**
  * Result of `file.list`: project-relative paths, sorted.
  */
-export type FilePaths = { paths: Array<string>, };
+export type FilePaths = { paths: Array<string>, 
+/**
+ * The listing stopped at its cap; more files exist.
+ */
+truncated: boolean, };

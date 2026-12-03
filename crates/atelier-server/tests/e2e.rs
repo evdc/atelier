@@ -1758,8 +1758,27 @@ async fn file_read_stays_inside_the_root() {
     assert_eq!(c.rpc("file.read", read(".atelier/notes/n.md")).await["text"], "n");
     let list = c.rpc("file.list", json!({"project": pid})).await;
     assert_eq!(list["paths"], json!(["big.md", "crates/x/deep/n.md", "docs/a.md", "inside.md", "link.md"]));
+    let all = c.rpc("file.list", json!({"project": pid, "all": true})).await;
+    assert_eq!(
+        all["paths"],
+        json!([".atelier/notes/n.md", "big.md", "bin.dat", "crates/x/deep/n.md", "docs/a.md", "inside.md", "link.md"])
+    );
+    assert_eq!(all["truncated"], false);
     assert!(rpc_err(&mut c, "file.read", read("bin.dat")).await.contains("isn't a text file"));
     assert!(rpc_err(&mut c, "file.read", read("big.md")).await.contains("over 1024 KB"));
+
+    // In a git work tree the listing follows git's ignore rules instead of a fixed skip list.
+    std::fs::remove_dir_all(repo.join(".git")).unwrap();
+    git(&repo, &["init", "-q"]);
+    std::fs::write(repo.join(".gitignore"), "big.md\nbin.dat\n").unwrap();
+    let list = c.rpc("file.list", json!({"project": pid})).await;
+    assert_eq!(
+        list["paths"],
+        json!(["crates/x/deep/n.md", "docs/a.md", "inside.md", "link.md", "node_modules/p/README.md"])
+    );
+    let all = c.rpc("file.list", json!({"project": pid, "all": true})).await;
+    assert!(all["paths"].as_array().unwrap().iter().any(|p| p == ".atelier/notes/n.md"));
+    assert!(!all["paths"].as_array().unwrap().iter().any(|p| p == "bin.dat" || p == ".gitignore" || p == ".env"));
     app.supervisor.shutdown().await;
 }
 

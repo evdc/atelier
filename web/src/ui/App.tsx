@@ -22,8 +22,7 @@ import { Tabs } from "./Tabs";
 import { TerminalDrawer } from "./TerminalDrawer";
 
 // Loaded on first open: most visits are sessions and the board.
-const DocView = lazy(() => import("./DocView").then((m) => ({ default: m.DocView })));
-const DocsView = lazy(() => import("./DocView").then((m) => ({ default: m.DocsView })));
+const FilesView = lazy(() => import("./FilesView").then((m) => ({ default: m.FilesView })));
 
 export function App(props: { conn: Conn }) {
   const projects = createView<ProjectRow>(props.conn, "projects", null, byRecent);
@@ -68,13 +67,9 @@ export function App(props: { conn: Conn }) {
     return r.name === "search" ? r : null;
   };
 
-  const docRoute = () => {
+  const filesRoute = () => {
     const r = route();
-    return r.name === "doc" ? r : null;
-  };
-  const docsRoute = () => {
-    const r = route();
-    return r.name === "docs" ? r : null;
+    return r.name === "docs" || r.name === "doc" ? r : null;
   };
 
   const inSession = () => {
@@ -103,20 +98,30 @@ export function App(props: { conn: Conn }) {
                 </Show>
               )}
             </Match>
-            <Match when={docRoute()}>
-              {(r) => (
-                // Keyed by what is open: a link to another document is a fresh view of it.
-                <Show when={`${r().project}\n${r().path}\n${r().session ?? ""}`} keyed>
-                  {(_open) => <DocView project={r().project} path={r().path} session={r().session} anchor={r().anchor} />}
-                </Show>
-              )}
-            </Match>
-            <Match when={docsRoute()}>
-              {(r) => (
-                <Show when={r().project} keyed>
-                  {(project) => <DocsView project={project} />}
-                </Show>
-              )}
+            <Match when={filesRoute()}>
+              {(r) => {
+                const doc = () => {
+                  const x = r();
+                  return x.name === "doc" ? x : undefined;
+                };
+                return (
+                  // Keyed by project: the tree stays put while files open beside it.
+                  <Show when={r().project} keyed>
+                    {(project) => (
+                      <FilesView
+                        project={project}
+                        path={doc()?.path}
+                        dir={(() => {
+                          const x = r();
+                          return x.name === "docs" ? x.dir : undefined;
+                        })()}
+                        session={doc()?.session}
+                        anchor={doc()?.anchor}
+                      />
+                    )}
+                  </Show>
+                );
+              }}
             </Match>
             <Match when={searchRoute()}>{(r) => <SearchView q={r().q} project={r().project} />}</Match>
             <Match when={route().name === "waiting"}>

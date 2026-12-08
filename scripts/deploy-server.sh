@@ -18,8 +18,9 @@
 #   ATELIER_DEPLOY_SSH_OPTS   extra ssh options, e.g. "-i ~/.ssh/hetzner -p 2222"
 #   ATELIER_DEPLOY_SRC        where the source lands on the VPS (default: .cache/atelier-src, relative to ~)
 #   ATELIER_DEPLOY_SERVICE    systemd unit to restart (default: atelierd)
-# The ssh user needs passwordless sudo (or be root). Without --setup the VPS also needs a Rust toolchain and a C
-# compiler already.
+# The ssh user needs to be root or able to sudo. sudo may ask for a password when installing; --setup needs it
+# passwordless, since the install script arrives over stdin. Without --setup the VPS also needs a Rust toolchain and a
+# C compiler already.
 set -eu
 
 say() { printf '==> %s\n' "$*"; }
@@ -49,6 +50,9 @@ command -v rsync >/dev/null || die "rsync is required"
 
 # shellcheck disable=SC2086
 remote() { ssh -o BatchMode=yes $SSH_OPTS "$HOST" "$@"; }
+# With a terminal, so sudo can ask for a password.
+# shellcheck disable=SC2086
+remote_tty() { ssh -t -o BatchMode=yes $SSH_OPTS "$HOST" "$@"; }
 
 say "syncing source to $HOST:~/$SRC"
 remote "mkdir -p '$SRC'"
@@ -85,7 +89,7 @@ if [ -n "$SETUP" ]; then
 fi
 
 say "installing and restarting $SERVICE"
-remote "set -e; S=; [ \"\$(id -u)\" = 0 ] || S=sudo; \$S install -m 0755 '$SRC/target/release/atelierd' /usr/local/bin/atelierd.new && \$S mv /usr/local/bin/atelierd.new /usr/local/bin/atelierd && \$S systemctl restart '$SERVICE'"
+remote_tty "set -e; S=; [ \"\$(id -u)\" = 0 ] || S=sudo; \$S install -m 0755 '$SRC/target/release/atelierd' /usr/local/bin/atelierd.new && \$S mv /usr/local/bin/atelierd.new /usr/local/bin/atelierd && \$S systemctl restart '$SERVICE'"
 
 say "waiting for the server"
 up=""

@@ -125,13 +125,16 @@ export function SessionView(props: { row: Accessor<SessionRow> }) {
         </Show>
         <span class={`tag ${s().agent}`}>claude</span>
         <Show when={busy()}>
-          <button class="btn quiet" onClick={() => act(conn.call("session.interrupt", { session: s().id }))}>
-            Interrupt
-          </button>
-        </Show>
-        <Show when={busy()}>
-          <button class="btn quiet" onClick={() => act(conn.call("session.interrupt", { session: s().id }))}>
-            Interrupt
+          <button
+            class="btn quiet interrupt"
+            title="Interrupt"
+            aria-label="Interrupt"
+            onClick={() => act(conn.call("session.interrupt", { session: s().id }))}
+          >
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.2">
+              <path d="M5.5 1.5h5l4 4v5l-4 4h-5l-4-4v-5z" />
+              <path d="M5.5 8h5" />
+            </svg>
           </button>
         </Show>
         {/* The side panel is hidden on narrow screens, so the header carries it there. */}

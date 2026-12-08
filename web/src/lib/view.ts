@@ -13,6 +13,19 @@ export interface View<Row> {
   ready: Accessor<boolean>;
 }
 
+/** Row fields a server older than this client may leave out, with what they mean when absent. The UI relies on
+ *  the generated types, so a row missing one would crash whatever reads it. When a row type gains a field, add it
+ *  here (and bump SCHEMA in conn.ts). */
+const ROW_DEFAULTS: Partial<Record<ViewName, () => Record<string, unknown>>> = {
+  sessions: () => ({ effort: null, ticket: null, ticket_guesses: [] }),
+};
+
+/** `row` with the fields an older server left out filled in. */
+export function withDefaults<Row>(view: ViewName, row: Row): Row {
+  const d = ROW_DEFAULTS[view];
+  return d ? { ...d(), ...row } : row;
+}
+
 /** Must be called inside a reactive owner (component or createRoot). */
 export function createView<Row extends { id?: string | number; key?: string }>(
   conn: Conn,
@@ -29,13 +42,13 @@ export function createView<Row extends { id?: string | number; key?: string }>(
   const stop = conn.watch<Row>(view, scope, {
     snapshot(all) {
       const next: Record<string, Row> = {};
-      for (const r of all) next[r[idKey] as string] = r;
+      for (const r of all) next[r[idKey] as string] = withDefaults(view, r);
       // reconcile keeps object identity for unchanged rows → no re-render.
       setRows(reconcile(next, { key: idKey }));
       setReady(true);
     },
     patch(upsert, remove) {
-      for (const r of upsert) setRows(r[idKey] as string, reconcile(r));
+      for (const r of upsert) setRows(r[idKey] as string, reconcile(withDefaults(view, r)));
       if (remove.length) setRows(produce((d) => remove.forEach((id) => delete d[id])));
     },
   });

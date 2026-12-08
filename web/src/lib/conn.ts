@@ -14,6 +14,8 @@ import type { ViewName } from "../gen/ViewName";
 import { savedServer } from "./server";
 
 export const PROTOCOL = 1;
+/** atelier_proto::SCHEMA, which says when it is bumped (conn.test.ts keeps the two equal). */
+export const SCHEMA = 2;
 
 export type ConnState = "connecting" | "open" | "offline" | "rejected";
 
@@ -72,8 +74,11 @@ interface Pending {
 export class Conn {
   readonly state: Accessor<ConnState>;
   readonly error: Accessor<string | null>;
+  /** The server is older than this client: some of what the UI shows or asks for may be missing. */
+  readonly outdated: Accessor<boolean>;
   private setState: (s: ConnState) => void;
   private setError: (e: string | null) => void;
+  private setOutdated: (v: boolean) => void;
 
   private ws: WebSocket | null = null;
   private ids = 1;
@@ -91,6 +96,9 @@ export class Conn {
     this.error = error;
     this.setState = setState;
     this.setError = setError;
+    const [outdated, setOutdated] = createSignal(false);
+    this.outdated = outdated;
+    this.setOutdated = setOutdated;
     this.open();
     // Mobile webviews suspend sockets in the background; reconnect promptly on return.
     document.addEventListener("visibilitychange", () => {
@@ -200,6 +208,8 @@ export class Conn {
       case "welcome":
         this.retry = 0;
         this.setError(null);
+        // Servers from before `schema` existed are schema 1.
+        this.setOutdated((m.schema ?? 1) < SCHEMA);
         this.setState("open");
         for (const [id, s] of this.subs) this.send({ t: "sub", id, filter: s.filter, from: s.next });
         for (const [id, w] of this.watches) this.send({ t: "watch", id, view: w.view, scope: w.scope });

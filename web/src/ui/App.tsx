@@ -1,4 +1,4 @@
-import { createEffect, lazy, Match, onCleanup, Show, Switch, untrack } from "solid-js";
+import { createEffect, ErrorBoundary, lazy, Match, on, onCleanup, Show, Switch, untrack } from "solid-js";
 import type { ProjectRow } from "../gen/ProjectRow";
 import type { SessionRow } from "../gen/SessionRow";
 import type { TermRow } from "../gen/TermRow";
@@ -82,61 +82,65 @@ export function App(props: { conn: Conn }) {
       <div class="app" classList={{ "side-off": !sidebarOpen() }}>
         <Sidebar />
         <main class="main">
-          <Switch>
-            <Match when={projectRoute()}>
-              {(r) => (
-                // Keyed by project: switching projects builds a fresh view.
-                <Show when={r().project} keyed>
-                  {(project) => <SessionsView project={project} session={r().session} creating={!!r().creating} />}
-                </Show>
-              )}
-            </Match>
-            <Match when={ticketsRoute()}>
-              {(r) => (
-                <Show when={r().project} keyed>
-                  {(project) => <TicketsView project={project} ticket={r().ticket} />}
-                </Show>
-              )}
-            </Match>
-            <Match when={filesRoute()}>
-              {(r) => {
-                const doc = () => {
-                  const x = r();
-                  return x.name === "doc" ? x : undefined;
-                };
-                return (
-                  // Keyed by project: the tree stays put while files open beside it.
+          {/* One view failing must not take the app down with it: without a boundary Solid stops updating
+              altogether and nothing can be clicked. */}
+          <ErrorBoundary fallback={(err, reset) => <Crashed err={err} reset={reset} conn={props.conn} />}>
+            <Switch>
+              <Match when={projectRoute()}>
+                {(r) => (
+                  // Keyed by project: switching projects builds a fresh view.
                   <Show when={r().project} keyed>
-                    {(project) => (
-                      <FilesView
-                        project={project}
-                        path={doc()?.path}
-                        dir={(() => {
-                          const x = r();
-                          return x.name === "docs" ? x.dir : undefined;
-                        })()}
-                        session={doc()?.session}
-                        anchor={doc()?.anchor}
-                      />
-                    )}
+                    {(project) => <SessionsView project={project} session={r().session} creating={!!r().creating} />}
                   </Show>
-                );
-              }}
-            </Match>
-            <Match when={searchRoute()}>{(r) => <SearchView q={r().q} project={r().project} />}</Match>
-            <Match when={route().name === "waiting"}>
-              <WaitingView />
-            </Match>
-            <Match when={route().name === "new"}>
-              <NewAnywhereView />
-            </Match>
-            <Match when={route().name === "all"}>
-              <AllSessionsView />
-            </Match>
-            <Match when={true}>
-              <ProjectsView />
-            </Match>
-          </Switch>
+                )}
+              </Match>
+              <Match when={ticketsRoute()}>
+                {(r) => (
+                  <Show when={r().project} keyed>
+                    {(project) => <TicketsView project={project} ticket={r().ticket} />}
+                  </Show>
+                )}
+              </Match>
+              <Match when={filesRoute()}>
+                {(r) => {
+                  const doc = () => {
+                    const x = r();
+                    return x.name === "doc" ? x : undefined;
+                  };
+                  return (
+                    // Keyed by project: the tree stays put while files open beside it.
+                    <Show when={r().project} keyed>
+                      {(project) => (
+                        <FilesView
+                          project={project}
+                          path={doc()?.path}
+                          dir={(() => {
+                            const x = r();
+                            return x.name === "docs" ? x.dir : undefined;
+                          })()}
+                          session={doc()?.session}
+                          anchor={doc()?.anchor}
+                        />
+                      )}
+                    </Show>
+                  );
+                }}
+              </Match>
+              <Match when={searchRoute()}>{(r) => <SearchView q={r().q} project={r().project} />}</Match>
+              <Match when={route().name === "waiting"}>
+                <WaitingView />
+              </Match>
+              <Match when={route().name === "new"}>
+                <NewAnywhereView />
+              </Match>
+              <Match when={route().name === "all"}>
+                <AllSessionsView />
+              </Match>
+              <Match when={true}>
+                <ProjectsView />
+              </Match>
+            </Switch>
+          </ErrorBoundary>
           {/* A session's own view carries the terminal inside its column. */}
           <Show when={!inSession()}>
             <TerminalDrawer />
@@ -146,5 +150,23 @@ export function App(props: { conn: Conn }) {
         <Tabs />
       </div>
     </Ctx.Provider>
+  );
+}
+
+/** What a view that threw shows instead. Going anywhere else tries again. */
+function Crashed(props: { err: unknown; reset: () => void; conn: Conn }) {
+  console.error(props.err);
+  createEffect(on(route, () => props.reset(), { defer: true }));
+  return (
+    <div class="empty crash" role="alert">
+      <p>This view failed to draw.</p>
+      <code>{props.err instanceof Error ? props.err.message : String(props.err)}</code>
+      <Show when={props.conn.outdated()}>
+        <p class="faint">The server is older than this app; updating it will likely fix this.</p>
+      </Show>
+      <button type="button" class="btn" onClick={() => props.reset()}>
+        Try again
+      </button>
+    </div>
   );
 }

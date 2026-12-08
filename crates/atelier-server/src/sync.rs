@@ -16,7 +16,7 @@ use std::sync::Arc;
 use anyhow::Result;
 use atelier_core::Seq;
 use atelier_core::stream::StreamFilter;
-use atelier_proto::{ClientMsg, PROTOCOL, RpcId, ServerMsg, SubId, TermId, ViewName, WatchId};
+use atelier_proto::{ClientMsg, PROTOCOL, RpcId, SCHEMA, ServerMsg, SubId, TermId, ViewName, WatchId};
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
 use futures::{SinkExt, StreamExt};
 use tokio::sync::{Notify, broadcast, mpsc, watch};
@@ -107,6 +107,7 @@ pub async fn connection(app: App, socket: WebSocket, peer: Option<IpAddr>) {
                 tracing::info!("client connected: {client}");
                 out.send(&ServerMsg::Welcome {
                     protocol: PROTOCOL,
+                    schema: Some(SCHEMA),
                     server: concat!("atelierd/", env!("CARGO_PKG_VERSION")).into(),
                     head: app.store.head(),
                 });

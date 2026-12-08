@@ -15,22 +15,23 @@ export const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 
 export const DEFAULT_SETTINGS: AgentSettings = { model: null, effort: null };
 
-export const modelLabel = (m: string | null) => (m === null ? "Default" : (MODELS.find((x) => x.value === m)?.label ?? m));
+// `== null` rather than `=== null`: a row from an older server may not carry the field at all.
+export const modelLabel = (m: string | null | undefined) => (m == null ? "Default" : (MODELS.find((x) => x.value === m)?.label ?? m));
 
-export const effortLabel = (e: Effort | null) => (e === null ? "Default" : e === "xhigh" ? "Extra high" : e.charAt(0).toUpperCase() + e.slice(1));
+export const effortLabel = (e: Effort | null | undefined) => (e == null ? "Default" : e === "xhigh" ? "Extra high" : e.charAt(0).toUpperCase() + e.slice(1));
 
 /** Short, for the composer's button: what differs from the defaults, or nothing. */
 export function settingsBrief(s: AgentSettings): string {
   const parts: string[] = [];
-  if (s.model !== null) parts.push(modelLabel(s.model));
-  if (s.effort !== null) parts.push(s.effort);
+  if (s.model != null) parts.push(modelLabel(s.model));
+  if (s.effort != null) parts.push(s.effort);
   return parts.join(" · ");
 }
 
 /** For the transcript: what a `session.configured` switched to. */
 export function settingsSentence(s: AgentSettings): string {
-  const model = s.model === null ? "the default model" : modelLabel(s.model);
-  const effort = s.effort === null ? "default effort" : `${effortLabel(s.effort).toLowerCase()} effort`;
+  const model = s.model == null ? "the default model" : modelLabel(s.model);
+  const effort = s.effort == null ? "default effort" : `${effortLabel(s.effort).toLowerCase()} effort`;
   return `Switched to ${model}, ${effort}`;
 }
 

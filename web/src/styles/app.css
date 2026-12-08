@@ -171,6 +171,10 @@
 .conn-dot.rejected {
   background: var(--red);
 }
+/* Working, but older than this app: something to notice, not something wrong. */
+.conn-dot.open.outdated {
+  background: var(--gold);
+}
 
 /* The emblem: a sun rising behind the horizon, rays engraved as hairlines. */
 .emblem {
@@ -578,6 +582,12 @@
 }
 .empty p {
   max-width: 44ch;
+}
+.crash code {
+  max-width: 60ch;
+  color: var(--red);
+  font: 12px var(--f-mono);
+  overflow-wrap: anywhere;
 }
 .illum {
   width: 180px;

@@ -35,7 +35,7 @@ export function Footer() {
           aria-expanded={settings()}
           onClick={() => setSettings((v) => !v)}
         >
-          <i class={`conn-dot ${conn.state()}`} />
+          <i class={`conn-dot ${conn.state()}`} classList={{ outdated: conn.outdated() }} />
           <span>{connLabel(conn)}</span>
         </button>
         <button

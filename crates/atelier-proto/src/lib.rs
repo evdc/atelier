@@ -27,6 +27,11 @@ use ts_rs::TS;
 /// Bump on any incompatible change to this file.
 pub const PROTOCOL: u32 = 1;
 
+/// Bump whenever a view row, call or result gains something a client relies on. Old and new still talk (it isn't
+/// [`PROTOCOL`]): a client newer than its server fills the missing row fields with defaults and says the server
+/// needs updating. `web/src/lib/conn.ts` holds the client's copy; a test keeps them equal.
+pub const SCHEMA: u32 = 2;
+
 pub type SubId = u32;
 pub type WatchId = u32;
 pub type RpcId = u32;
@@ -467,6 +472,9 @@ pub struct Changes {
 pub enum ServerMsg {
     Welcome {
         protocol: u32,
+        /// [`SCHEMA`]. Always sent; optional because servers from before it was added leave it out (read: 1).
+        #[ts(optional)]
+        schema: Option<u32>,
         server: String,
         #[ts(type = "number")]
         head: Seq,

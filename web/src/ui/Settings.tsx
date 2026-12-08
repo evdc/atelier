@@ -6,6 +6,7 @@ import { normalizeServerUrl, probe, savedServer, saveServer } from "../lib/serve
 import "../styles/settings.css";
 
 export function connLabel(conn: Conn): string {
+  if (conn.state() === "open" && conn.outdated()) return "Connected · server needs updating";
   return { open: "Connected", connecting: "Connecting…", offline: "Reconnecting…", rejected: conn.error() ?? "Rejected" }[
     conn.state()
   ];

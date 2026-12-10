@@ -17,6 +17,7 @@ atelier-proto.workspace = true
 atelier-driver.workspace = true
 anyhow.workspace = true
 axum.workspace = true
+base64.workspace = true
 dirs.workspace = true
 futures.workspace = true
 libc = "0.2"
@@ -30,5 +31,6 @@ tracing-subscriber.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+atelier-local.workspace = true
 tempfile.workspace = true
 tokio-tungstenite = "0.30"

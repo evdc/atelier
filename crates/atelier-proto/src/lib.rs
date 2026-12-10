@@ -30,7 +30,7 @@ pub const PROTOCOL: u32 = 1;
 /// Bump whenever a view row, call or result gains something a client relies on. Old and new still talk (it isn't
 /// [`PROTOCOL`]): a client newer than its server fills the missing row fields with defaults and says the server
 /// needs updating. `web/src/lib/conn.ts` holds the client's copy; a test keeps them equal.
-pub const SCHEMA: u32 = 2;
+pub const SCHEMA: u32 = 3;
 
 pub type SubId = u32;
 pub type WatchId = u32;
@@ -211,6 +211,16 @@ pub enum Call {
     /// them; call again once it has. Result: [`MergeResult`].
     #[serde(rename = "session.merge")]
     SessionMerge { session: SessionId },
+    /// The session's workspace as it is now, uncommitted and untracked files included, as a git bundle for a
+    /// client to unpack into a clone of its own ("sync to this computer"). `have`: commits that clone already has
+    /// (its newest refs), left out of the bundle. A read: nothing is logged. Result: [`SessionExport`].
+    #[serde(rename = "session.export")]
+    SessionExport {
+        session: SessionId,
+        #[serde(default)]
+        #[ts(as = "Option<Vec<String>>", optional)]
+        have: Vec<String>,
+    },
     /// The unified diff of one changed file. Result: `{ patch }`.
     #[serde(rename = "session.diff")]
     SessionDiff { session: SessionId, path: String },
@@ -335,6 +345,20 @@ pub struct Imported {
     pub sessions: u32,
     /// Messages copied, across new and continued sessions.
     pub messages: u32,
+}
+
+/// Result of `session.export`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SessionExport {
+    /// The worktree's HEAD commit.
+    pub head: String,
+    /// A commit whose tree is the worktree as it is now, with `head` as its parent; `head` itself when clean.
+    pub snapshot: String,
+    /// The ref in the bundle that points at `snapshot`.
+    pub bundle_ref: String,
+    /// The bundle, base64. Empty when the client already has `snapshot`.
+    pub bundle: String,
 }
 
 /// Result of `file.read`.

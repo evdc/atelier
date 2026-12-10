@@ -15,7 +15,7 @@ import { savedServer } from "./server";
 
 export const PROTOCOL = 1;
 /** atelier_proto::SCHEMA, which says when it is bumped (conn.test.ts keeps the two equal). */
-export const SCHEMA = 2;
+export const SCHEMA = 3;
 
 export type ConnState = "connecting" | "open" | "offline" | "rejected";
 

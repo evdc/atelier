@@ -54,3 +54,4 @@ Written to be picked up cold by an agent: read the ticket, then the files it nam
 | AT-045 | Tickets hold sessions: start from a ticket, sessions on a ticket | M4 | M | AT-042 |
 | AT-046 | Document history: who changed what, and since you last looked | M6 | M | AT-042 |
 | AT-047 | Comments on documents, and sending them to a session as a review | M7 | L | AT-042, AT-044 |
+| AT-048 | Sync a remote session to this computer | M2 | M | AT-012 |

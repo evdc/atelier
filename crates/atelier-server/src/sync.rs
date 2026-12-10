@@ -5,18 +5,23 @@
 //! reconnects and resumes from its last seq. No unbounded buffering, no
 //! per-client queues growing in the server.
 //!
+//! Clients that say so in `hello` get large messages deflated (see [`atelier_proto::DEFLATED`]). The writer does
+//! it, on a blocking thread: frames stay in order and no async worker stalls on a big history page.
+//!
 //! Terminal output has its own small queue beside the outbox, which the writer drains only when the outbox is
 //! empty: a pump waits for room there (and for the client's acks) instead of overflowing anything, and a flood of
 //! output never delays events.
 
 use std::collections::{BTreeSet, HashMap};
+use std::io::Write;
 use std::net::IpAddr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Result;
 use atelier_core::Seq;
 use atelier_core::stream::StreamFilter;
-use atelier_proto::{ClientMsg, PROTOCOL, RpcId, SCHEMA, ServerMsg, SubId, TermId, ViewName, WatchId};
+use atelier_proto::{ClientMsg, DEFLATED, PROTOCOL, RpcId, SCHEMA, ServerMsg, SubId, TermId, ViewName, WatchId};
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
 use futures::{SinkExt, StreamExt};
 use tokio::sync::{Notify, broadcast, mpsc, watch};
@@ -32,6 +37,8 @@ const TERM_QUEUE: usize = 4;
 /// Output bytes a client may have outstanding (sent, not yet drawn) per terminal.
 const TERM_WINDOW: u64 = 512 * 1024;
 const TERM_FRAME: usize = 64 * 1024;
+/// Smaller messages (nearly every live one) aren't worth a compressor's time or the client's async inflate.
+const DEFLATE_MIN: usize = 16 * 1024;
 
 #[derive(Clone)]
 struct Outbox {
@@ -61,12 +68,21 @@ pub async fn connection(app: App, socket: WebSocket, peer: Option<IpAddr>) {
     let (tx, mut rx) = mpsc::channel::<Utf8Bytes>(OUTBOX);
     let out = Outbox { tx, overflow: Arc::new(Notify::new()) };
     let (term_tx, mut term_rx) = mpsc::channel::<Message>(TERM_QUEUE);
+    // Set once by the hello, before anything that could be large is queued.
+    let deflate = Arc::new(AtomicBool::new(false));
 
+    let wants_deflate = deflate.clone();
     let writer = tokio::spawn(async move {
         loop {
             let msg = tokio::select! {
                 biased;
                 t = rx.recv() => match t {
+                    Some(text) if text.len() >= DEFLATE_MIN && wants_deflate.load(Ordering::Relaxed) => {
+                        match tokio::task::spawn_blocking(move || deflated(&text)).await {
+                            Ok(frame) => Message::Binary(frame.into()),
+                            Err(_) => break,
+                        }
+                    }
                     Some(text) => Message::Text(text),
                     None => break,
                 },
@@ -82,7 +98,7 @@ pub async fn connection(app: App, socket: WebSocket, peer: Option<IpAddr>) {
     // The first frame must be a valid hello.
     match incoming.next().await {
         Some(Ok(Message::Text(t))) => match serde_json::from_str::<ClientMsg>(&t) {
-            Ok(ClientMsg::Hello { protocol, client, token }) => {
+            Ok(ClientMsg::Hello { protocol, client, token, deflate: wants }) => {
                 if protocol != PROTOCOL {
                     out.send(&ServerMsg::Fatal {
                         error: format!("protocol {protocol} unsupported; server speaks {PROTOCOL}"),
@@ -105,6 +121,7 @@ pub async fn connection(app: App, socket: WebSocket, peer: Option<IpAddr>) {
                     return finish(out, writer).await;
                 }
                 tracing::info!("client connected: {client}");
+                deflate.store(wants == Some(true), Ordering::Relaxed);
                 out.send(&ServerMsg::Welcome {
                     protocol: PROTOCOL,
                     schema: Some(SCHEMA),
@@ -427,6 +444,33 @@ async fn pump(term: Arc<Term>, tx: mpsc::Sender<Message>, mut acked: watch::Rece
     }
 }
 
+/// A [`DEFLATED`] frame holding `text`. Level 3: about as small as the default level for this JSON, in half the time.
+fn deflated(text: &str) -> Vec<u8> {
+    let mut frame = Vec::with_capacity(text.len() / 6);
+    frame.extend_from_slice(&DEFLATED.to_be_bytes());
+    let mut z = flate2::write::ZlibEncoder::new(frame, flate2::Compression::new(3));
+    z.write_all(text.as_bytes()).expect("writing to a Vec can't fail");
+    z.finish().expect("writing to a Vec can't fail")
+}
+
 fn json_frame(msg: &ServerMsg) -> Message {
     Message::Text(serde_json::to_string(msg).expect("server messages serialize").into())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read;
+
+    use super::*;
+
+    #[test]
+    fn deflated_frames_carry_the_tag_and_inflate_to_the_message() {
+        let text = format!(r#"{{"t":"events","sub":1,"events":[{}]}}"#, r#"{"x":"some tool output"}"#.repeat(2000));
+        let frame = deflated(&text);
+        assert_eq!(frame[..4], DEFLATED.to_be_bytes());
+        assert!(frame.len() < text.len() / 5, "{} → {}", text.len(), frame.len());
+        let mut back = String::new();
+        flate2::read::ZlibDecoder::new(&frame[4..]).read_to_string(&mut back).unwrap();
+        assert_eq!(back, text);
+    }
 }

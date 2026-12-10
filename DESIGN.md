@@ -618,7 +618,7 @@ This is mockup step 7, M9.
 - **Observed subagents.** Drawing CC's own `Task` subagents (`parent_tool_use_id`) in the same tree, read-only.
 - **Returning proposals** (`returns: "proposal"` in the mockup). Waits for M8.
 
-## 12. Links and addresses **[implemented: AT-048]**
+## 12. Links and addresses **[implemented: AT-049]**
 
 Mockup step 2. Every thing has an `at://` address, and a link is that address written into any text. People and agents
 link the same way; no tool is needed to make a link (agents learn the scheme from the appended system prompt).

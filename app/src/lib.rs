@@ -7,7 +7,8 @@
 //!   the config it stored in `localStorage` (Settings).
 //!
 //! The UI talks to the server over WebSocket on both. The few Tauri commands (desktop only) exist because they must act on the client machine:
-//! `open_path` ("open this in my terminal/editor/Finder"), `server_status`/`server_restart` (the local server's launchd job), `set_remote` (which server the next launch uses)
+//! `open_path` ("open this in my terminal/editor/Finder"), `local_repo`/`sync_local` (unpack a remote session
+//! into a local clone), `server_status`/`server_restart` (the local server's launchd job), `set_remote` (which server the next launch uses)
 //! and `set_badge_count` (the dock badge).
 
 #[cfg(desktop)]
@@ -16,6 +17,8 @@ mod badge;
 mod open;
 #[cfg(desktop)]
 mod server;
+#[cfg(desktop)]
+mod sync;
 
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 
@@ -29,6 +32,8 @@ pub fn run() {
         server::server_status,
         server::server_restart,
         server::set_remote,
+        sync::local_repo,
+        sync::sync_local,
         badge::set_badge_count
     ]);
     builder

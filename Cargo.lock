@@ -182,7 +182,9 @@ dependencies = [
 name = "atelier-app"
 version = "0.1.0"
 dependencies = [
+ "atelier-local",
  "atelier-proto",
+ "base64 0.22.1",
  "serde",
  "serde_json",
  "tauri",
@@ -214,6 +216,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "atelier-local"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "serde",
+ "tempfile",
+]
+
+[[package]]
 name = "atelier-proto"
 version = "0.1.0"
 dependencies = [
@@ -232,9 +243,11 @@ dependencies = [
  "anyhow",
  "atelier-core",
  "atelier-driver",
+ "atelier-local",
  "atelier-proto",
  "atelier-store",
  "axum",
+ "base64 0.22.1",
  "dirs",
  "flate2",
  "futures",

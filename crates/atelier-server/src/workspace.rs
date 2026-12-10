@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use atelier_core::SessionId;
 use atelier_core::domain::{Workspace, WorkspaceMode};
-use atelier_proto::{ChangeStatus, Changes, FileChange, MergeResult, ProjectRow};
+use atelier_proto::{ChangeStatus, Changes, FileChange, MergeResult, ProjectRow, SessionExport};
 use tokio::process::Command;
 
 /// Free worktrees kept per project. Each holds a warm `target/` and `node_modules/`, so the cap is about disk.
@@ -114,18 +114,82 @@ pub fn share(owner: &Workspace, owner_id: &SessionId) -> Workspace {
 /// HEAD. The commit stays alive through `refs/atelier/snap/<session>` until [`release`] drops it.
 pub async fn snapshot(ws: &Workspace, title: &str, session: &SessionId) -> Result<String> {
     let dir = Path::new(&ws.path);
+    let (head, commit) = snapshot_commit(dir, title, session).await?;
+    if commit != head {
+        git(dir, &["update-ref", &format!("refs/atelier/snap/{}", session.as_str()), &commit]).await?;
+    }
+    Ok(commit)
+}
+
+/// `(HEAD, snapshot)`: the snapshot is HEAD itself when the tree is clean, else an unreferenced commit on top of
+/// it that git may collect unless the caller refers to it.
+async fn snapshot_commit(dir: &Path, title: &str, session: &SessionId) -> Result<(String, String)> {
     let head = git(dir, &["rev-parse", "HEAD"]).await.context("the session's worktree has no commits yet")?;
-    let index = std::env::temp_dir().join(format!("atelier-snapshot-{}.index", session.as_str()));
+    let index =
+        std::env::temp_dir().join(format!("atelier-snapshot-{}-{}.index", session.as_str(), uuid::Uuid::new_v4()));
     let tree = write_tree(dir, &index).await;
     let _ = tokio::fs::remove_file(&index).await;
     let tree = tree?;
     if tree == git(dir, &["rev-parse", "HEAD^{tree}"]).await? {
-        return Ok(head);
+        return Ok((head.clone(), head));
     }
     let message = format!("atelier: snapshot of {title} ({})", session.as_str());
     let commit = git_env(dir, SNAPSHOT_IDENTITY, &["commit-tree", &tree, "-p", &head, "-m", &message]).await?;
-    git(dir, &["update-ref", &format!("refs/atelier/snap/{}", session.as_str()), &commit]).await?;
-    Ok(commit)
+    Ok((head, commit))
+}
+
+/// Largest bundle `session.export` hands out. It travels base64 in one frame; past this, push and pull instead.
+const EXPORT_CAP: u64 = 64 * 1024 * 1024;
+/// Most `have` commits considered; a client sends its newest refs first.
+const HAVES_CAP: usize = 256;
+
+/// The worktree as it is now (see [`snapshot`]) as a git bundle holding the snapshot under `bundle_ref`, leaving
+/// out what's reachable from `haves` (commits the client already has; unknown ones are ignored). The bundle is
+/// empty when the client has everything.
+pub async fn export(ws: &Workspace, title: &str, session: &SessionId, haves: &[String]) -> Result<SessionExport> {
+    let dir = Path::new(&ws.path);
+    for h in haves {
+        if !(h.len() == 40 || h.len() == 64) || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+            bail!("not a commit id: {h:?}");
+        }
+    }
+    let (head, snapshot) = snapshot_commit(dir, title, session).await?;
+    // A ref of its own per export, so concurrent exports are safe from each other, and the commit from gc until bundled.
+    let tag = uuid::Uuid::new_v4();
+    let tmp_ref = format!("refs/atelier/exporting/{tag}");
+    git(dir, &["update-ref", &tmp_ref, &snapshot]).await?;
+    let file = std::env::temp_dir().join(format!("atelier-export-{tag}.bundle"));
+    let file_s = file.to_string_lossy().into_owned();
+    let mut args = vec!["bundle", "create", "-q", &file_s, &tmp_ref, "--not", "--ignore-missing"];
+    args.extend(haves.iter().take(HAVES_CAP).map(String::as_str));
+    let made = git(dir, &args).await;
+    let _ = git(dir, &["update-ref", "-d", &tmp_ref]).await;
+    let bytes = match made {
+        Ok(_) => {
+            let b = tokio::fs::read(&file).await;
+            let _ = tokio::fs::remove_file(&file).await;
+            b?
+        }
+        Err(e) if e.to_string().contains("empty bundle") => Vec::new(),
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&file).await;
+            return Err(e);
+        }
+    };
+    if bytes.len() as u64 > EXPORT_CAP {
+        bail!(
+            "the changes come to {} MB, over the {} MB a sync carries; push the branch and pull it instead",
+            bytes.len() >> 20,
+            EXPORT_CAP >> 20
+        );
+    }
+    use base64::Engine;
+    Ok(SessionExport {
+        head,
+        snapshot,
+        bundle_ref: tmp_ref,
+        bundle: base64::engine::general_purpose::STANDARD.encode(&bytes),
+    })
 }
 
 /// Commit identity for snapshots, which must not depend on the user's git config.
@@ -683,6 +747,48 @@ mod tests {
         assert_eq!(out(&repo, &["status", "--porcelain"]).await, status);
         let r = format!("refs/atelier/snap/{}", id.as_str());
         assert_eq!(out(&repo, &["rev-parse", &r]).await, commit);
+    }
+
+    #[tokio::test]
+    async fn export_unpacks_into_a_clone_elsewhere() {
+        use base64::Engine;
+        let tmp = tempfile::tempdir().unwrap();
+        let project = repo_with_history(tmp.path()).await;
+        let repo = PathBuf::from(&project.path);
+        let local = tmp.path().join("local");
+        sh(tmp.path(), &["clone", "-q", &project.path, &local.to_string_lossy()]).await;
+        let have = out(&local, &["rev-parse", "HEAD"]).await;
+        let ws =
+            prepare(&tmp.path().join("wt"), &project, &SessionId::generate(), "s", WorkspaceMode::Worktree, &[], None)
+                .await
+                .unwrap();
+        std::fs::write(Path::new(&ws.path).join("a.txt"), "edited\n").unwrap();
+        std::fs::write(Path::new(&ws.path).join("new.txt"), "new\n").unwrap();
+        let id = SessionId::generate();
+
+        let x = export(&ws, "s", &id, std::slice::from_ref(&have)).await.unwrap();
+        assert_ne!(x.snapshot, x.head);
+        // Nothing left behind on the server to keep the snapshot alive.
+        assert!(out(&repo, &["for-each-ref", "refs/atelier/"]).await.is_empty());
+        let bundle = base64::engine::general_purpose::STANDARD.decode(&x.bundle).unwrap();
+        let dest = tmp.path().join("synced");
+        let e = atelier_local::Export {
+            repo: &local,
+            dest: &dest,
+            name: "s",
+            bundle: &bundle,
+            bundle_ref: &x.bundle_ref,
+            head: &x.head,
+            snapshot: &x.snapshot,
+        };
+        atelier_local::apply(&e, false).unwrap();
+        assert_eq!(std::fs::read_to_string(dest.join("a.txt")).unwrap(), "edited\n");
+        assert_eq!(std::fs::read_to_string(dest.join("new.txt")).unwrap(), "new\n");
+
+        // Once the clone has the snapshot, the next export is empty.
+        let again = export(&ws, "s", &id, std::slice::from_ref(&x.snapshot)).await.unwrap();
+        assert!(again.bundle.is_empty());
+        assert!(export(&ws, "s", &id, &["--output=/tmp/x".into()]).await.is_err());
     }
 
     #[tokio::test]

@@ -10,7 +10,10 @@ import { TerminalDrawer } from "./TerminalDrawer";
 import { panelMode, setPanelMode, togglePanel } from "../lib/panel";
 import { ChangesList, createChanges, MergeButton, OpenInItems, totals } from "./Changes";
 import { Composer } from "./Composer";
+import { SyncLocal } from "./SyncLocal";
+import { canSyncLocal } from "../lib/synclocal";
 import { useApp } from "./context";
+import { serverConfig } from "../lib/conn";
 import { TranscriptView } from "./Transcript";
 
 export function SessionView(props: { row: Accessor<SessionRow> }) {
@@ -150,6 +153,9 @@ export function SessionView(props: { row: Accessor<SessionRow> }) {
             <span class="del-n">−{sum().removed}</span>
           </Show>
         </button>
+        <Show when={canSyncLocal(serverConfig()?.url ?? "") && !s().archived}>
+          <SyncLocal row={s} />
+        </Show>
         <span class="menu">
           <button
             class="btn quiet more"

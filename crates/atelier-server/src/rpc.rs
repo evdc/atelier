@@ -275,6 +275,13 @@ pub async fn handle(app: &App, actor: Actor, cause: Option<Seq>, call: Call) -> 
             }
             Ok(serde_json::to_value(r)?)
         }
+        Call::SessionExport { session, have } => {
+            let s = session_row(app, &session).await?;
+            if s.archived {
+                bail!("session is archived");
+            }
+            Ok(serde_json::to_value(workspace::export(&s.workspace, &s.title, &session, &have).await?)?)
+        }
         Call::SessionDiff { session, path } => {
             let s = session_row(app, &session).await?;
             Ok(json!({ "patch": workspace::diff(&s.workspace, &path).await? }))

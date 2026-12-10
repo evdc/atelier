@@ -1549,6 +1549,37 @@
 .menu-list button:focus-visible {
   background: var(--wash);
 }
+/* "Sync here": a small form, framed like a menu. */
+.sync-pop {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 5;
+  width: 340px;
+  margin-top: 2px;
+  padding: 10px 12px;
+  background: var(--paper);
+  border: 1px solid var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+.sync-pop p {
+  margin: 0;
+}
+.sync-pop code {
+  word-break: break-all;
+}
+.sync-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+.sync-row .field {
+  flex: 1;
+  min-width: 0;
+}
 .menu-list.up {
   top: auto;
   bottom: 100%;

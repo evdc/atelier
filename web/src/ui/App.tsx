@@ -1,4 +1,14 @@
-import { createEffect, ErrorBoundary, lazy, Match, on, onCleanup, Show, Switch, untrack } from "solid-js";
+import {
+  createEffect,
+  ErrorBoundary,
+  lazy,
+  Match,
+  on,
+  onCleanup,
+  Show,
+  Switch,
+  untrack,
+} from "solid-js";
 import type { ProjectRow } from "../gen/ProjectRow";
 import type { SessionRow } from "../gen/SessionRow";
 import type { TermRow } from "../gen/TermRow";
@@ -22,13 +32,30 @@ import { Tabs } from "./Tabs";
 import { TerminalDrawer } from "./TerminalDrawer";
 
 // Loaded on first open: most visits are sessions and the board.
-const FilesView = lazy(() => import("./FilesView").then((m) => ({ default: m.FilesView })));
+const FilesView = lazy(() =>
+  import("./FilesView").then((m) => ({ default: m.FilesView })),
+);
 
 export function App(props: { conn: Conn }) {
-  const projects = createView<ProjectRow>(props.conn, "projects", null, byRecent);
-  const sessions = createView<SessionRow>(props.conn, "sessions", null, byRecent);
+  const projects = createView<ProjectRow>(
+    props.conn,
+    "projects",
+    null,
+    byRecent,
+  );
+  const sessions = createView<SessionRow>(
+    props.conn,
+    "sessions",
+    null,
+    byRecent,
+  );
   const usage = createView<UsageRow>(props.conn, "usage", null, () => 0);
-  const terminals = createView<TermRow>(props.conn, "terminals", null, (a, b) => a.id - b.id);
+  const terminals = createView<TermRow>(
+    props.conn,
+    "terminals",
+    null,
+    (a, b) => a.id - b.id,
+  );
   onCleanup(trackViewport());
   focusOnFind();
 
@@ -78,26 +105,40 @@ export function App(props: { conn: Conn }) {
   };
 
   return (
-    <Ctx.Provider value={{ conn: props.conn, projects, sessions, usage, terminals }}>
+    <Ctx.Provider
+      value={{ conn: props.conn, projects, sessions, usage, terminals }}
+    >
       <div class="app" classList={{ "side-off": !sidebarOpen() }}>
         <Sidebar />
         <main class="main">
           {/* One view failing must not take the app down with it: without a boundary Solid stops updating
               altogether and nothing can be clicked. */}
-          <ErrorBoundary fallback={(err, reset) => <Crashed err={err} reset={reset} conn={props.conn} />}>
+          <ErrorBoundary
+            fallback={(err, reset) => (
+              <Crashed err={err} reset={reset} conn={props.conn} />
+            )}
+          >
             <Switch>
               <Match when={projectRoute()}>
                 {(r) => (
                   // Keyed by project: switching projects builds a fresh view.
                   <Show when={r().project} keyed>
-                    {(project) => <SessionsView project={project} session={r().session} creating={!!r().creating} />}
+                    {(project) => (
+                      <SessionsView
+                        project={project}
+                        session={r().session}
+                        creating={!!r().creating}
+                      />
+                    )}
                   </Show>
                 )}
               </Match>
               <Match when={ticketsRoute()}>
                 {(r) => (
                   <Show when={r().project} keyed>
-                    {(project) => <TicketsView project={project} ticket={r().ticket} />}
+                    {(project) => (
+                      <TicketsView project={project} ticket={r().ticket} />
+                    )}
                   </Show>
                 )}
               </Match>
@@ -120,13 +161,16 @@ export function App(props: { conn: Conn }) {
                           })()}
                           session={doc()?.session}
                           anchor={doc()?.anchor}
+                          lines={doc()?.lines}
                         />
                       )}
                     </Show>
                   );
                 }}
               </Match>
-              <Match when={searchRoute()}>{(r) => <SearchView q={r().q} project={r().project} />}</Match>
+              <Match when={searchRoute()}>
+                {(r) => <SearchView q={r().q} project={r().project} />}
+              </Match>
               <Match when={route().name === "waiting"}>
                 <WaitingView />
               </Match>
@@ -160,9 +204,13 @@ function Crashed(props: { err: unknown; reset: () => void; conn: Conn }) {
   return (
     <div class="empty crash" role="alert">
       <p>This view failed to draw.</p>
-      <code>{props.err instanceof Error ? props.err.message : String(props.err)}</code>
+      <code>
+        {props.err instanceof Error ? props.err.message : String(props.err)}
+      </code>
       <Show when={props.conn.outdated()}>
-        <p class="faint">The server is older than this app; updating it will likely fix this.</p>
+        <p class="faint">
+          The server is older than this app; updating it will likely fix this.
+        </p>
       </Show>
       <button type="button" class="btn" onClick={() => props.reset()}>
         Try again

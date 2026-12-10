@@ -15,7 +15,7 @@ import { savedServer } from "./server";
 
 export const PROTOCOL = 1;
 /** atelier_proto::SCHEMA, which says when it is bumped (conn.test.ts keeps the two equal). */
-export const SCHEMA = 2;
+export const SCHEMA = 3;
 
 export type ConnState = "connecting" | "open" | "offline" | "rejected";
 
@@ -102,7 +102,8 @@ export class Conn {
     this.open();
     // Mobile webviews suspend sockets in the background; reconnect promptly on return.
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && this.state() === "offline") this.reconnectNow();
+      if (document.visibilityState === "visible" && this.state() === "offline")
+        this.reconnectNow();
     });
   }
 
@@ -118,9 +119,17 @@ export class Conn {
   }
 
   /** A server view: snapshot, then patches. */
-  watch<Row>(view: ViewName, scope: string | null, h: WatchHandler<Row>): () => void {
+  watch<Row>(
+    view: ViewName,
+    scope: string | null,
+    h: WatchHandler<Row>,
+  ): () => void {
     const id = this.ids++;
-    const w = { view, scope: scope ?? undefined, h: h as WatchHandler<unknown> };
+    const w = {
+      view,
+      scope: scope ?? undefined,
+      h: h as WatchHandler<unknown>,
+    };
     this.watches.set(id, w);
     this.sendIfOpen({ t: "watch", id, view, scope: w.scope });
     return () => {
@@ -131,7 +140,11 @@ export class Conn {
 
   /** Stream a server terminal, re-attaching (with a replay) after reconnects. `size` is read at each attach:
    *  the last device to attach sets the terminal's size. */
-  attachTerm(term: number, size: () => { cols: number; rows: number }, h: TermHandler): () => void {
+  attachTerm(
+    term: number,
+    size: () => { cols: number; rows: number },
+    h: TermHandler,
+  ): () => void {
     const t = { size, h };
     this.terms.set(term, t);
     if (this.state() === "open") this.sendAttach(term, t);
@@ -164,7 +177,8 @@ export class Conn {
   /** Run a command. Rejects if offline: commands are never queued, so they
    *  can't fire unexpectedly later. */
   call<M extends Method>(method: M, params: Params<M>): Promise<unknown> {
-    if (this.state() !== "open") return Promise.reject(new Error("Not connected to the server"));
+    if (this.state() !== "open")
+      return Promise.reject(new Error("Not connected to the server"));
     const id = this.ids++;
     return new Promise((resolve, reject) => {
       this.calls.set(id, { resolve, reject });
@@ -179,21 +193,31 @@ export class Conn {
     ws.binaryType = "arraybuffer";
     this.ws = ws;
     ws.onopen = () => {
-      ws.send(JSON.stringify({ t: "hello", protocol: PROTOCOL, client: navigator.userAgent, token: this.cfg.token || undefined } satisfies ClientMsg));
+      ws.send(
+        JSON.stringify({
+          t: "hello",
+          protocol: PROTOCOL,
+          client: navigator.userAgent,
+          token: this.cfg.token || undefined,
+        } satisfies ClientMsg),
+      );
     };
     ws.onmessage = (e) => {
-      if (typeof e.data === "string") batch(() => this.receive(JSON.parse(e.data as string) as ServerMsg));
+      if (typeof e.data === "string")
+        batch(() => this.receive(JSON.parse(e.data as string) as ServerMsg));
       else this.termData(e.data as ArrayBuffer);
     };
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.ws = null;
-      for (const p of this.calls.values()) p.reject(new Error("Connection lost"));
+      for (const p of this.calls.values())
+        p.reject(new Error("Connection lost"));
       this.calls.clear();
       if (this.state() === "rejected") return;
       this.setState("offline");
       // 250ms, 500ms, … capped at 5s, with jitter so devices don't stampede.
-      const delay = Math.min(5000, 250 * 2 ** this.retry++) * (0.75 + Math.random() * 0.5);
+      const delay =
+        Math.min(5000, 250 * 2 ** this.retry++) * (0.75 + Math.random() * 0.5);
       this.timer = setTimeout(() => this.open(), delay);
     };
   }
@@ -211,8 +235,10 @@ export class Conn {
         // Servers from before `schema` existed are schema 1.
         this.setOutdated((m.schema ?? 1) < SCHEMA);
         this.setState("open");
-        for (const [id, s] of this.subs) this.send({ t: "sub", id, filter: s.filter, from: s.next });
-        for (const [id, w] of this.watches) this.send({ t: "watch", id, view: w.view, scope: w.scope });
+        for (const [id, s] of this.subs)
+          this.send({ t: "sub", id, filter: s.filter, from: s.next });
+        for (const [id, w] of this.watches)
+          this.send({ t: "watch", id, view: w.view, scope: w.scope });
         for (const [id, t] of this.terms) this.sendAttach(id, t);
         break;
       case "events": {
@@ -263,7 +289,9 @@ export class Conn {
   /** A terminal's output: its id as a big-endian u32, then the bytes. */
   private termData(buf: ArrayBuffer) {
     if (buf.byteLength < 4) return;
-    this.terms.get(new DataView(buf).getUint32(0))?.h.data(new Uint8Array(buf, 4));
+    this.terms
+      .get(new DataView(buf).getUint32(0))
+      ?.h.data(new Uint8Array(buf, 4));
   }
 
   private send(m: ClientMsg) {
@@ -292,5 +320,7 @@ export function serverConfig(): ServerConfig | null {
 
 /** The server the host (desktop app, dev server) provides, if any. */
 export function hostServer(): ServerConfig | null {
-  return window.__ATELIER__ ?? (__ATELIER_DEV__?.token ? __ATELIER_DEV__ : null);
+  return (
+    window.__ATELIER__ ?? (__ATELIER_DEV__?.token ? __ATELIER_DEV__ : null)
+  );
 }

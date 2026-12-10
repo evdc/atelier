@@ -184,7 +184,13 @@
   position: relative;
   overflow: hidden;
   border: 1px solid var(--ink);
-  background: repeating-conic-gradient(from -90deg at 50% 100%, var(--hair) 0 1deg, transparent 1deg 9deg), var(--card);
+  background:
+    repeating-conic-gradient(
+      from -90deg at 50% 100%,
+      var(--hair) 0 1deg,
+      transparent 1deg 9deg
+    ),
+    var(--card);
 }
 .emblem::after {
   content: "";
@@ -262,7 +268,11 @@
   inset: 0;
   translate: 5px 5px;
   z-index: -1;
-  background: repeating-linear-gradient(-45deg, var(--hair) 0 0.6px, transparent 0.6px 3.2px);
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--hair) 0 0.6px,
+    transparent 0.6px 3.2px
+  );
 }
 .card:hover {
   background: var(--glow);
@@ -486,7 +496,13 @@
 .resize:hover,
 .resize.drag,
 .resize:focus-visible {
-  background: linear-gradient(to right, transparent 3px, var(--hair) 3px, var(--hair) 4px, transparent 4px);
+  background: linear-gradient(
+    to right,
+    transparent 3px,
+    var(--hair) 3px,
+    var(--hair) 4px,
+    transparent 4px
+  );
   outline: none;
 }
 .list-h {
@@ -595,7 +611,11 @@
   position: relative;
   overflow: hidden;
   border-bottom: 1px solid var(--ink);
-  background: repeating-conic-gradient(from -90deg at 50% 100%, var(--hair) 0 0.5deg, transparent 0.5deg 6deg);
+  background: repeating-conic-gradient(
+    from -90deg at 50% 100%,
+    var(--hair) 0 0.5deg,
+    transparent 0.5deg 6deg
+  );
   mask: radial-gradient(circle at 50% 100%, #000 40%, transparent 72%);
 }
 .illum::after {
@@ -734,7 +754,11 @@
   margin-top: 1px;
 }
 .who.agent {
-  background: repeating-linear-gradient(90deg, var(--gold) 0 1px, var(--card) 1px 3px);
+  background: repeating-linear-gradient(
+    90deg,
+    var(--gold) 0 1px,
+    var(--card) 1px 3px
+  );
 }
 .msg .body {
   white-space: pre-wrap;
@@ -2072,4 +2096,63 @@
 }
 .bd-card .lights + .tag {
   margin-left: 8px;
+}
+
+/* at:// links: things inside Atelier. Ink, not the blue of links that leave the app. */
+.md a.at,
+a.at,
+span.at {
+  color: var(--ink);
+  text-decoration: underline dotted var(--hair);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.md a.at:hover,
+a.at:hover {
+  text-decoration-style: solid;
+}
+span.at {
+  cursor: default;
+  text-decoration: none;
+}
+
+/* What a thing links to and what links to it (session panel, ticket sheet, file view). */
+.links {
+  margin-top: 14px;
+}
+.links-h {
+  margin: 8px 0 2px;
+  font-size: 12px;
+}
+.links-l {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.links-l li {
+  padding: 3px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.links-l li:first-child {
+  border-top: 0;
+}
+.links-rel {
+  font-size: 12px;
+}
+.links-ctx {
+  display: block;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.links-more {
+  margin-top: 4px;
+}
+.dv-page > .links {
+  margin-top: 40px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
 }

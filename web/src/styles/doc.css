@@ -537,3 +537,8 @@
 .ts-list .probable .t {
   font-style: italic;
 }
+/* The lines an at://code/…#L20-41 link points at. */
+.dv-range {
+  background: color-mix(in oklab, var(--gold) 18%, transparent);
+  color: inherit;
+}

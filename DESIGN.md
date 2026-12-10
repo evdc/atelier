@@ -618,7 +618,36 @@ This is mockup step 7, M9.
 - **Observed subagents.** Drawing CC's own `Task` subagents (`parent_tool_use_id`) in the same tree, read-only.
 - **Returning proposals** (`returns: "proposal"` in the mockup). Waits for M8.
 
-## 12. Open questions
+## 12. Links and addresses **[implemented: AT-048]**
+
+Mockup step 2. Every thing has an `at://` address, and a link is that address written into any text. People and agents
+link the same way; no tool is needed to make a link (agents learn the scheme from the appended system prompt).
+
+| address | is |
+|---|---|
+| `at://ticket/AT-45` | a ticket |
+| `at://doc/<path>#<heading>` | a file, optionally at a heading |
+| `at://code/<path>#L20-41` | a file (any kind), optionally a line or a range |
+| `at://session/<id>#<n>` | a session, optionally one event in it (the `#n` that `read` shows) |
+| `at://commit/<sha>` | a commit (indexed; nowhere to open it yet) |
+
+- Addresses carry no host and no project: tickets, files and commits resolve in the project of the text that names
+  them; session ids are global. `doc` and `code` are two spellings of a file and share its backlinks; a ticket's
+  file *is* the ticket. Parsed in `atelier-core::address`, mirrored in `web/src/lib/address.ts`.
+- **Index.** The `links` projection folds addresses found in `.atelier/` files (a new version replaces the file's
+  links) and in what sessions said (the person's messages, messages from other sessions, the agent's prose — not tool
+  calls or results). It also records the links implied by how sessions relate, so parents and forks are just links:
+  `spawned-by`, `branched-from`, `shares` (a read-only worktree), `works-on` (a ticket), `messaged`, and a ticket's
+  `depends-on`. Rows read "src rel dst", keyed by *item* (`s/<id>`, `p/<project>/ticket/<id>`,
+  `p/<project>/file/<path>`), which is also the `links` view's scope: a watch gets both directions.
+- **UI.** Addresses render as in-app links in transcripts and documents. The session panel, the ticket sheet and the
+  file view list "Links here" and "Links from here". A code link opens the file's source with the lines marked.
+- **Agents.** `links { address }` on the MCP server lists both directions, pre-allowed like `read`.
+- **Not yet.** Anchors that hold when code moves (path + symbol + content fingerprint); addresses in code comments and
+  other files outside `.atelier/` (they aren't in the log); `at://` as an OS URL scheme (Tauri); scrolling a session
+  to `#n`; a "Link to…" action on a selection.
+
+## 13. Open questions
 
 - Client-side event cache (IndexedDB) for instant cold start on the phone — measure first (AT-015).
 - When to introduce Atelier's own agent loop (context as a projection of the log) — after M3.

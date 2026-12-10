@@ -30,7 +30,7 @@ pub const PROTOCOL: u32 = 1;
 /// Bump whenever a view row, call or result gains something a client relies on. Old and new still talk (it isn't
 /// [`PROTOCOL`]): a client newer than its server fills the missing row fields with defaults and says the server
 /// needs updating. `web/src/lib/conn.ts` holds the client's copy; a test keeps them equal.
-pub const SCHEMA: u32 = 2;
+pub const SCHEMA: u32 = 3;
 
 pub type SubId = u32;
 pub type WatchId = u32;
@@ -558,6 +558,9 @@ pub enum ViewName {
     Docs,
     /// Rows: [`TermRow`], every live terminal. Unscoped. Not a projection: terminals aren't in the log.
     Terminals,
+    /// Rows: [`LinkRow`], the links from and to one thing, newest first. Scope (required): its item key
+    /// (`s/<session>`, `p/<project>/ticket/<id>`, `p/<project>/file/<path>`, `p/<project>/commit/<sha>`).
+    Links,
 }
 
 impl ViewName {
@@ -571,6 +574,7 @@ impl ViewName {
             ViewName::Doc => "doc",
             ViewName::Docs => "docs",
             ViewName::Terminals => "terminals",
+            ViewName::Links => "links",
         }
     }
 }
@@ -808,4 +812,33 @@ pub struct BoardRow {
     pub problems: Vec<String>,
     /// Whether `.atelier/board.json` exists in the project.
     pub from_file: bool,
+}
+
+/// One link: `src` points at `dst`. Written as an `at://` address in a file or a message, or implied by how a
+/// session was started (its parent, the worktree it came from, its ticket) or by a message between sessions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LinkRow {
+    /// Opaque, stable for the row's life.
+    pub key: String,
+    /// Where the link was written (for a message between sessions, the receiver's project).
+    pub project: ProjectId,
+    /// Item key of the thing the link is in (see [`ViewName::Links`]).
+    pub src: String,
+    /// The `at://` address of the exact place: the session event, or the file.
+    pub src_url: String,
+    /// `mentions` (an address in text), `spawned-by`, `branched-from`, `shares`, `works-on`, `depends-on`,
+    /// `messaged`. Read as "src <rel> dst".
+    pub rel: String,
+    pub dst: String,
+    /// The address as written, canonicalized.
+    pub dst_url: String,
+    /// The line the address was written on, cut short; empty for implied links.
+    pub context: String,
+    /// The event that made the link.
+    #[ts(type = "number")]
+    pub seq: i64,
+    /// When, in unix milliseconds.
+    #[ts(type = "number")]
+    pub at: i64,
 }

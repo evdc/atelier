@@ -5,6 +5,7 @@
 //! defines the envelope, ids, stream names and the typed bodies of the
 //! events Atelier itself writes (see [`domain`]).
 
+pub mod address;
 pub mod domain;
 pub mod event;
 pub mod ids;

@@ -1,11 +1,19 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js";
 import type { DocRow } from "../gen/DocRow";
 import type { FileText } from "../gen/FileText";
 import { createDoc } from "../lib/doc";
 import type { DocHandle } from "../lib/docwrite";
-import { isLive, isMarkdown, resolveLink } from "../lib/docpath";
+import { isLive, isMarkdown, lineSpan, resolveLink } from "../lib/docpath";
 import { back, go, href, parentDir } from "../lib/router";
 import { useApp } from "./context";
+import { fileItem, LinksList } from "./Links";
 import { Doc, type DocApi } from "./doc/Doc";
 import type { Heading } from "./mdrender";
 
@@ -14,13 +22,22 @@ const seen = new Map<string, { h?: string; off: number; top: number }>();
 
 /** One Markdown (or text) file: live and tickable when it is a mirrored `.atelier/` file, else a read-only
  *  snapshot from `file.read` that Refresh re-reads. */
-export function DocView(props: { project: string; path: string; session?: string; anchor?: string }) {
+export function DocView(props: {
+  project: string;
+  path: string;
+  session?: string;
+  anchor?: string;
+  /** Show the source with these lines marked (an `at://code/…#L20-41` link), even for Markdown. */
+  lines?: [number, number];
+}) {
   const { conn } = useApp();
   const wantsLive = isLive(props.path, props.session);
-  const md = isMarkdown(props.path);
+  const md = () => isMarkdown(props.path) && !props.lines;
   const where = `${props.project}\n${props.path}\n${props.session ?? ""}`;
 
-  const mirrored = wantsLive ? createDoc(conn, props.project, props.path) : null;
+  const mirrored = wantsLive
+    ? createDoc(conn, props.project, props.path)
+    : null;
   const [snap, setSnap] = createSignal<DocRow>();
   const [err, setErr] = createSignal("");
   const [busy, setBusy] = createSignal(false);
@@ -71,7 +88,9 @@ export function DocView(props: { project: string; path: string; session?: string
   let heads: HTMLElement[] = [];
   const toc = createMemo(() => {
     const hs = outline();
-    return md && hs.length >= 3 ? hs.flatMap((h, i) => (h.depth <= 3 ? [{ h, i }] : [])) : [];
+    return md() && hs.length >= 3
+      ? hs.flatMap((h, i) => (h.depth <= 3 ? [{ h, i }] : []))
+      : [];
   });
   const minDepth = () => Math.min(...toc().map((t) => t.h.depth));
 
@@ -110,12 +129,22 @@ export function DocView(props: { project: string; path: string; session?: string
   // Edits and refreshes change which blocks have headings.
   createEffect(() => {
     outline();
-    queueMicrotask(() => (heads = [...scrollEl.querySelectorAll<HTMLElement>(".blk[data-h]")]));
+    queueMicrotask(
+      () =>
+        (heads = [...scrollEl.querySelectorAll<HTMLElement>(".blk[data-h]")]),
+    );
   });
 
   const openDoc = (link: string) => {
     const r = resolveLink(props.path, link);
-    if (r) go({ name: "doc", project: props.project, path: r.path, session: props.session, anchor: r.anchor });
+    if (r)
+      go({
+        name: "doc",
+        project: props.project,
+        path: r.path,
+        session: props.session,
+        anchor: r.anchor,
+      });
   };
   const jump = (h: Heading) => api?.scrollTo(h.id);
 
@@ -126,11 +155,14 @@ export function DocView(props: { project: string; path: string; session?: string
           <li>
             <a
               classList={{ on: t.i === cur() }}
-              style={{ "padding-left": `${(t.h.depth - minDepth()) * 12 + 4}px` }}
+              style={{
+                "padding-left": `${(t.h.depth - minDepth()) * 12 + 4}px`,
+              }}
               tabindex="0"
               onClick={(e) => {
                 jump(t.h);
-                if (close) e.currentTarget.closest("details")?.removeAttribute("open");
+                if (close)
+                  e.currentTarget.closest("details")?.removeAttribute("open");
               }}
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.click()}
             >
@@ -149,14 +181,30 @@ export function DocView(props: { project: string; path: string; session?: string
           ‹
         </button>
         <Show when={!props.session}>
-          <a class="btn quiet" href={href({ name: "docs", project: props.project, dir: parentDir(props.path) })} title="Up to the folder">
+          <a
+            class="btn quiet"
+            href={href({
+              name: "docs",
+              project: props.project,
+              dir: parentDir(props.path),
+            })}
+            title="Up to the folder"
+          >
             ↑
           </a>
         </Show>
-        <Crumbs project={props.project} path={props.path} session={props.session} />
+        <Crumbs
+          project={props.project}
+          path={props.path}
+          session={props.session}
+        />
         <Show when={!live()}>
           <span class="faint dv-note">snapshot · read-only</span>
-          <button class="btn quiet" disabled={busy()} onClick={() => void load()}>
+          <button
+            class="btn quiet"
+            disabled={busy()}
+            onClick={() => void load()}
+          >
             Refresh
           </button>
         </Show>
@@ -175,12 +223,19 @@ export function DocView(props: { project: string; path: string; session?: string
                 {err()}
               </p>
             </Show>
-            <Show when={row()} fallback={<Missing live={live()} ready={live() ? mirrored!.ready() : !busy()} err={!!err()} />}>
+            <Show
+              when={row()}
+              fallback={
+                <Missing
+                  live={live()}
+                  ready={live() ? mirrored!.ready() : !busy()}
+                  err={!!err()}
+                />
+              }
+            >
               <Show
-                when={md}
-                fallback={
-                  <pre class="dv-plain">{row()!.text}</pre>
-                }
+                when={md()}
+                fallback={<Source text={row()!.text} lines={props.lines} />}
               >
                 <Doc
                   row={row()!}
@@ -190,9 +245,17 @@ export function DocView(props: { project: string; path: string; session?: string
                   onApi={(a) => (api = a)}
                   onOutline={setOutline}
                   onDoc={openDoc}
-                  onTicket={(ticket) => go({ name: "tickets", project: props.project, ticket })}
+                  onTicket={(ticket) =>
+                    go({ name: "tickets", project: props.project, ticket })
+                  }
                 />
               </Show>
+            </Show>
+            <Show when={!props.session}>
+              <LinksList
+                item={fileItem(props.project, props.path)}
+                title="Links to this file"
+              />
             </Show>
           </div>
         </div>
@@ -206,24 +269,78 @@ export function DocView(props: { project: string; path: string; session?: string
   );
 }
 
+/** A file's text, with a range of lines marked and scrolled to. Three text nodes, however big the file. */
+function Source(props: { text: string; lines?: [number, number] }) {
+  const parts = createMemo(() => {
+    const t = props.text;
+    const l = props.lines;
+    if (!l) return null;
+    const [start, end] = lineSpan(t, l[0], l[1]);
+    return [t.slice(0, start), t.slice(start, end), t.slice(end)] as const;
+  });
+  let mark: HTMLElement | undefined;
+  createEffect(() => {
+    if (parts())
+      queueMicrotask(() => mark?.scrollIntoView({ block: "center" }));
+  });
+  return (
+    <Show when={parts()} fallback={<pre class="dv-plain">{props.text}</pre>}>
+      {(p) => (
+        <pre class="dv-plain">
+          {p()[0]}
+          <mark class="dv-range" ref={mark}>
+            {p()[1]}
+          </mark>
+          {p()[2]}
+        </pre>
+      )}
+    </Show>
+  );
+}
+
 function Missing(props: { live: boolean; ready: boolean; err: boolean }) {
   return (
-    <Show when={props.ready && !props.err} fallback={<Show when={!props.err}><p class="faint th-empty">Loading…</p></Show>}>
-      <p class="faint th-empty">{props.live ? "No such document." : "Nothing to show."}</p>
+    <Show
+      when={props.ready && !props.err}
+      fallback={
+        <Show when={!props.err}>
+          <p class="faint th-empty">Loading…</p>
+        </Show>
+      }
+    >
+      <p class="faint th-empty">
+        {props.live ? "No such document." : "Nothing to show."}
+      </p>
     </Show>
   );
 }
 
 /** `path` as links to each folder on the way to it, starting at the project. Plain text for a session's worktree,
  *  which the Files tree doesn't show. */
-export function Crumbs(props: { project: string; path: string; session?: string }) {
+export function Crumbs(props: {
+  project: string;
+  path: string;
+  session?: string;
+}) {
   const { projects } = useApp();
   const parts = () => (props.path ? props.path.split("/") : []);
-  const dir = (i: number) => href({ name: "docs", project: props.project, dir: parts().slice(0, i + 1).join("/") });
+  const dir = (i: number) =>
+    href({
+      name: "docs",
+      project: props.project,
+      dir: parts()
+        .slice(0, i + 1)
+        .join("/"),
+    });
   return (
-    <Show when={!props.session} fallback={<span class="mono dv-path">{props.path}</span>}>
+    <Show
+      when={!props.session}
+      fallback={<span class="mono dv-path">{props.path}</span>}
+    >
       <nav class="mono dv-path dv-crumbs" aria-label="Path">
-        <a href={href({ name: "docs", project: props.project, dir: "" })}>{projects.get(props.project)?.name ?? "/"}</a>
+        <a href={href({ name: "docs", project: props.project, dir: "" })}>
+          {projects.get(props.project)?.name ?? "/"}
+        </a>
         <For each={parts()}>
           {(seg, i) => (
             <>

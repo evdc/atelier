@@ -1,7 +1,22 @@
-import { createEffect, createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+  untrack,
+} from "solid-js";
 import type { DocEntry } from "../gen/DocEntry";
 import type { FilePaths } from "../gen/FilePaths";
-import { buildTree, type FileRow, isMarkdown, type Tree, treeRows } from "../lib/docpath";
+import {
+  buildTree,
+  type FileRow,
+  isMarkdown,
+  type Tree,
+  treeRows,
+} from "../lib/docpath";
 import { listWidth } from "../lib/layout";
 import { back, href, parentDir } from "../lib/router";
 import { createView } from "../lib/view";
@@ -20,10 +35,26 @@ const nameOf = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
 /** The project's files: a tree of the checkout (git's view of it) beside the open file or folder. Markdown opens
  *  rendered, other text plain; mirrored `.atelier/` notes are live. */
-export function FilesView(props: { project: string; path?: string; dir?: string; session?: string; anchor?: string }) {
+export function FilesView(props: {
+  project: string;
+  path?: string;
+  dir?: string;
+  session?: string;
+  anchor?: string;
+  lines?: [number, number];
+}) {
   const { conn } = useApp();
-  const entries = createView<DocEntry>(conn, "docs", props.project, (a, b) => (a.path < b.path ? -1 : 1), "key");
-  const [repo, setRepo] = createSignal<FilePaths>({ paths: [], truncated: false });
+  const entries = createView<DocEntry>(
+    conn,
+    "docs",
+    props.project,
+    (a, b) => (a.path < b.path ? -1 : 1),
+    "key",
+  );
+  const [repo, setRepo] = createSignal<FilePaths>({
+    paths: [],
+    truncated: false,
+  });
   const [err, setErr] = createSignal("");
   const [loaded, setLoaded] = createSignal(false);
   const load = () =>
@@ -37,7 +68,9 @@ export function FilesView(props: { project: string; path?: string; dir?: string;
       .finally(() => setLoaded(true));
   void load();
 
-  const [mdOnly, setMdOnly] = createSignal(localStorage.getItem(MD_KEY) === "1");
+  const [mdOnly, setMdOnly] = createSignal(
+    localStorage.getItem(MD_KEY) === "1",
+  );
   const toggleMd = (on: boolean) => {
     setMdOnly(on);
     localStorage.setItem(MD_KEY, on ? "1" : "0");
@@ -56,7 +89,12 @@ export function FilesView(props: { project: string; path?: string; dir?: string;
   const live = createMemo(() => new Set(entries.list().map((e) => e.path)));
   // `.atelier/` Markdown comes from the live `docs` view, which leaves out tickets (they have the board).
   const docs = createMemo(() => [
-    ...new Set([...repo().paths.filter((p) => isMarkdown(p) && !p.startsWith(".atelier/")), ...live()]),
+    ...new Set([
+      ...repo().paths.filter(
+        (p) => isMarkdown(p) && !p.startsWith(".atelier/"),
+      ),
+      ...live(),
+    ]),
   ]);
   const all = createMemo(() => [...new Set([...repo().paths, ...live()])]);
   const tree = createMemo(() => buildTree(mdOnly() ? docs() : all()));
@@ -67,7 +105,10 @@ export function FilesView(props: { project: string; path?: string; dir?: string;
     lines = new Map();
     return treeRows(tree(), open()).map((r) => {
       const o = prev.get(r.path);
-      const keep = o && o.open === r.open && o.depth === r.depth && o.dir === r.dir ? o : r;
+      const keep =
+        o && o.open === r.open && o.depth === r.depth && o.dir === r.dir
+          ? o
+          : r;
       lines.set(r.path, keep);
       return keep;
     });
@@ -77,7 +118,11 @@ export function FilesView(props: { project: string; path?: string; dir?: string;
   const needle = () => q().trim().toLowerCase();
   const matches = createMemo(() => {
     const n = needle();
-    return n ? (mdOnly() ? docs() : all()).filter((p) => p.toLowerCase().includes(n)).sort() : [];
+    return n
+      ? (mdOnly() ? docs() : all())
+          .filter((p) => p.toLowerCase().includes(n))
+          .sort()
+      : [];
   });
 
   // Opening a file or folder (a link, the crumbs, Up) reveals it in the tree.
@@ -87,14 +132,18 @@ export function FilesView(props: { project: string; path?: string; dir?: string;
     if (!target) return;
     const segs = target.split("/");
     const next = new Set(untrack(open));
-    for (let i = 1; i <= segs.length - (props.path !== undefined ? 1 : 0); i++) next.add(segs.slice(0, i).join("/"));
+    for (let i = 1; i <= segs.length - (props.path !== undefined ? 1 : 0); i++)
+      next.add(segs.slice(0, i).join("/"));
     if (next.size !== untrack(open).size) setOpened(next);
-    requestAnimationFrame(() => pane.querySelector(".fl-row.on")?.scrollIntoView({ block: "nearest" }));
+    requestAnimationFrame(() =>
+      pane.querySelector(".fl-row.on")?.scrollIntoView({ block: "nearest" }),
+    );
   });
 
   const hasDetail = () => props.path !== undefined || props.dir !== undefined;
   let detail: HTMLElement | undefined;
-  const link = (p: string) => href({ name: "doc", project: props.project, path: p });
+  const link = (p: string) =>
+    href({ name: "doc", project: props.project, path: p });
   const pad = (depth: number) => ({ "padding-left": `${12 + depth * 14}px` });
   const tag = (p: string) => (
     <Show when={live().has(p)}>
@@ -103,11 +152,19 @@ export function FilesView(props: { project: string; path?: string; dir?: string;
   );
 
   return (
-    <div class="split" classList={{ "has-detail": hasDetail() }} style={{ "--list-w": `${listWidth()}px` }}>
+    <div
+      class="split"
+      classList={{ "has-detail": hasDetail() }}
+      style={{ "--list-w": `${listWidth()}px` }}
+    >
       <section class="list" aria-label="Files">
         <header class="list-h">
           <h2>Files</h2>
-          <button class="btn quiet" onClick={() => void load()} title="Read the file list again">
+          <button
+            class="btn quiet"
+            onClick={() => void load()}
+            title="Read the file list again"
+          >
             Refresh
           </button>
         </header>
@@ -122,7 +179,12 @@ export function FilesView(props: { project: string; path?: string; dir?: string;
             onKeyDown={(e) => e.key === "Escape" && setQ("")}
           />
           <label class="fl-md" title="Show only Markdown documents">
-            <input type="checkbox" checked={mdOnly()} onChange={(e) => toggleMd(e.currentTarget.checked)} /> Markdown
+            <input
+              type="checkbox"
+              checked={mdOnly()}
+              onChange={(e) => toggleMd(e.currentTarget.checked)}
+            />{" "}
+            Markdown
           </label>
         </div>
         <div class="pane fl-pane" ref={pane}>
@@ -132,13 +194,20 @@ export function FilesView(props: { project: string; path?: string; dir?: string;
             </p>
           </Show>
           <Show when={repo().truncated}>
-            <p class="faint fl-note">Showing the first {repo().paths.length} files.</p>
+            <p class="faint fl-note">
+              Showing the first {repo().paths.length} files.
+            </p>
           </Show>
           <Switch>
             <Match when={needle()}>
               <For each={matches().slice(0, MATCH_MAX)}>
                 {(p) => (
-                  <a class="fl-row" classList={{ md: isMarkdown(p), on: p === props.path }} href={link(p)} title={p}>
+                  <a
+                    class="fl-row"
+                    classList={{ md: isMarkdown(p), on: p === props.path }}
+                    href={link(p)}
+                    title={p}
+                  >
                     <span class="fl-name">{nameOf(p)}</span>
                     <span class="fl-in faint">{parentDir(p)}</span>
                     {tag(p)}
@@ -146,7 +215,9 @@ export function FilesView(props: { project: string; path?: string; dir?: string;
                 )}
               </For>
               <Show when={matches().length > MATCH_MAX}>
-                <p class="faint fl-note">{matches().length - MATCH_MAX} more; narrow the filter.</p>
+                <p class="faint fl-note">
+                  {matches().length - MATCH_MAX} more; narrow the filter.
+                </p>
               </Show>
               <Show when={!matches().length}>
                 <p class="faint fl-note">Nothing matches.</p>
@@ -170,7 +241,10 @@ export function FilesView(props: { project: string; path?: string; dir?: string;
                   ) : (
                     <a
                       class="fl-row"
-                      classList={{ md: isMarkdown(r.path), on: r.path === props.path }}
+                      classList={{
+                        md: isMarkdown(r.path),
+                        on: r.path === props.path,
+                      }}
                       style={pad(r.depth)}
                       href={link(r.path)}
                       title={r.path}
@@ -197,12 +271,26 @@ export function FilesView(props: { project: string; path?: string; dir?: string;
         </Show>
         <Show
           when={props.path}
-          fallback={<DirView project={props.project} dir={props.dir} tree={tree()} live={live()} loaded={loaded()} />}
+          fallback={
+            <DirView
+              project={props.project}
+              dir={props.dir}
+              tree={tree()}
+              live={live()}
+              loaded={loaded()}
+            />
+          }
         >
           {(path) => (
             // Keyed by what is open: a link to another file is a fresh view of it.
             <Show when={`${path()}\n${props.session ?? ""}`} keyed>
-              <DocView project={props.project} path={path()} session={props.session} anchor={props.anchor} />
+              <DocView
+                project={props.project}
+                path={path()}
+                session={props.session}
+                anchor={props.anchor}
+                lines={props.lines}
+              />
             </Show>
           )}
         </Show>
@@ -212,7 +300,13 @@ export function FilesView(props: { project: string; path?: string; dir?: string;
 }
 
 /** A folder's contents, for Up and the crumbs; the root when nothing is open. */
-function DirView(props: { project: string; dir?: string; tree: Tree; live: Set<string>; loaded: boolean }) {
+function DirView(props: {
+  project: string;
+  dir?: string;
+  tree: Tree;
+  live: Set<string>;
+  loaded: boolean;
+}) {
   const dir = () => props.dir ?? "";
   const node = () => props.tree.get(dir());
   return (
@@ -224,7 +318,15 @@ function DirView(props: { project: string; dir?: string; tree: Tree; live: Set<s
           </button>
         </Show>
         <Show when={dir()}>
-          <a class="btn quiet" href={href({ name: "docs", project: props.project, dir: parentDir(dir()) })} title="Up a folder">
+          <a
+            class="btn quiet"
+            href={href({
+              name: "docs",
+              project: props.project,
+              dir: parentDir(dir()),
+            })}
+            title="Up a folder"
+          >
             ↑
           </a>
         </Show>
@@ -234,21 +336,41 @@ function DirView(props: { project: string; dir?: string; tree: Tree; live: Set<s
         <div class="dv-page">
           <Show
             when={node()}
-            fallback={<p class="faint th-empty">{props.loaded ? "No such folder." : "Loading…"}</p>}
+            fallback={
+              <p class="faint th-empty">
+                {props.loaded ? "No such folder." : "Loading…"}
+              </p>
+            }
           >
             {(n) => (
               <ul class="dv-files">
                 <For each={n().dirs}>
                   {(d) => (
                     <li class="dir">
-                      <a href={href({ name: "docs", project: props.project, dir: d })}>{nameOf(d)}/</a>
+                      <a
+                        href={href({
+                          name: "docs",
+                          project: props.project,
+                          dir: d,
+                        })}
+                      >
+                        {nameOf(d)}/
+                      </a>
                     </li>
                   )}
                 </For>
                 <For each={n().files}>
                   {(f) => (
                     <li classList={{ md: isMarkdown(f) }}>
-                      <a href={href({ name: "doc", project: props.project, path: f })}>{nameOf(f)}</a>
+                      <a
+                        href={href({
+                          name: "doc",
+                          project: props.project,
+                          path: f,
+                        })}
+                      >
+                        {nameOf(f)}
+                      </a>
                       <Show when={props.live.has(f)}>
                         <span class="faint mono">live</span>
                       </Show>

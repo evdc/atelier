@@ -3,6 +3,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Context;
+use atelier_core::address::Address;
 use atelier_core::{Event, Seq, SessionId};
 use atelier_proto::SessionRow;
 use rusqlite::Connection;
@@ -80,6 +81,15 @@ pub static TOOLS: &[Tool] = &[
             may be running at once.",
         schema: spawn_schema,
         run: |app, me, args| Box::pin(async move { spawn(app, me, parse(args)?).await }),
+    },
+    Tool {
+        name: "links",
+        description: "What points at a thing, and what it points at: `at://` addresses written in files and \
+            messages, plus how sessions relate (spawned by, works on a ticket, reads or branched from a worktree, \
+            messaged). `address` is an `at://` address (`at://ticket/AT-12`, `at://doc/DESIGN.md`, \
+            `at://code/src/lib.rs`, `at://session/<id>`); default: your own session. Newest first.",
+        schema: links_schema,
+        run: |app, me, args| Box::pin(async move { links(app, me, parse(args)?).await }),
     },
 ];
 
@@ -175,6 +185,83 @@ fn ago(now: i64, then: i64) -> String {
 
 fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+// ─── links ───────────────────────────────────────────────────────────────────
+
+const MAX_LINKS: usize = 60;
+
+fn links_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "address": { "type": "string", "description": "An at:// address. Default: your own session." },
+        },
+    })
+}
+
+#[derive(Deserialize)]
+struct LinksArgs {
+    address: Option<String>,
+}
+
+async fn links(app: &App, me: &SessionId, args: LinksArgs) -> Result<String, ToolError> {
+    let id = me.clone();
+    let own = app.store.read(move |c| views::sessions::get(c, id.as_str())).await?.context("your session is gone")?;
+    let address = match args.address.as_deref().map(str::trim) {
+        None | Some("") => Address::Session { id: me.0.clone(), seq: None },
+        Some(a) => Address::parse(a).ok_or_else(|| {
+            ToolError::Params(format!(
+                "`{a}` is not an at:// address (at://ticket/<id>, at://doc/<path>, at://code/<path>, \
+                 at://session/<id>, at://commit/<sha>)"
+            ))
+        })?,
+    };
+    let item = address.item(own.project.as_str());
+    let rows = app
+        .store
+        .read(move |c| {
+            let rows = views::links::list(c, &item)?;
+            // Name the sessions at the other end, so a list of ids is readable.
+            let titled = rows
+                .into_iter()
+                .map(|r| {
+                    let other = if r.src == item { &r.dst } else { &r.src };
+                    let title = match other.strip_prefix("s/") {
+                        Some(s) => views::sessions::get(c, s)?.map(|s| s.title),
+                        None => None,
+                    };
+                    Ok((r.src == item, r, title))
+                })
+                .collect::<anyhow::Result<Vec<_>>>()?;
+            Ok(titled)
+        })
+        .await?;
+    Ok(format_links(&address, &rows))
+}
+
+fn format_links(address: &Address, rows: &[(bool, atelier_proto::LinkRow, Option<String>)]) -> String {
+    if rows.is_empty() {
+        return format!("Nothing links to or from {address} yet.");
+    }
+    let mut out = vec![format!("Links of {address}, newest first (→ from it, ← to it):")];
+    for (outgoing, r, title) in rows.iter().take(MAX_LINKS) {
+        let title = title.as_deref().map(|t| format!(" (\"{}\")", t.split_whitespace().collect::<Vec<_>>().join(" ")));
+        let title = title.unwrap_or_default();
+        let mut line = if *outgoing {
+            format!("→ {} {}{title}", r.rel, r.dst_url)
+        } else {
+            format!("← {}{title} {}", r.src_url, r.rel)
+        };
+        if !r.context.is_empty() {
+            line.push_str(&format!(": {}", r.context));
+        }
+        out.push(line);
+    }
+    if rows.len() > MAX_LINKS {
+        out.push(format!("(+{} more)", rows.len() - MAX_LINKS));
+    }
+    out.join("\n")
 }
 
 // ─── send ────────────────────────────────────────────────────────────────────

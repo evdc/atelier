@@ -33,7 +33,10 @@ const SYSTEM_PROMPT: &str = "You are Atelier session {id} (\"{title}\"). Other s
     and other projects, may already know what you need: before re-deriving something, look for one that does \
     (`sessions` lists them, `read` shows what was said in one) rather than starting from scratch. `send` tells one \
     something; its reply comes back to you as a message, not as a tool result. These tools come from the \
-    `atelier` MCP server.";
+    `atelier` MCP server. To point at something, write its address in your reply or in a file; the person sees \
+    a link, and `links` lists what points at a thing: at://ticket/<id>, at://doc/<path>#<heading>, \
+    at://code/<path>#L<from>-<to> (any file; paths from the project root), at://session/<id>#<n> (n as `read` \
+    shows it), at://commit/<sha>.";
 const MAX_PROMPT_TITLE_CHARS: usize = 80;
 
 pub fn system_prompt(id: &SessionId, title: &str) -> String {

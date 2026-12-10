@@ -8,19 +8,26 @@ describe("renderMarkdown sanitizer", () => {
     expect(h).toContain("&lt;script&gt;");
   });
   it("escapes block-level html and on* attributes", () => {
-    const h = renderMarkdown('<img src=x onerror="alert(1)">\n\n<div onclick="x()">a</div>');
+    const h = renderMarkdown(
+      '<img src=x onerror="alert(1)">\n\n<div onclick="x()">a</div>',
+    );
     expect(h).not.toMatch(/<img|<div/);
     expect(h).toContain("&lt;img");
   });
   it("drops javascript: links but keeps text", () => {
-    for (const src of ["[x](javascript:alert(1))", "[x](JaVaScRiPt:alert(1))", "[x](data:text/html;base64,AAAA)", "[x](/rel)"]) {
+    for (const src of [
+      "[x](javascript:alert(1))",
+      "[x](JaVaScRiPt:alert(1))",
+      "[x](data:text/html;base64,AAAA)",
+      "[x](/rel)",
+    ]) {
       const h = renderMarkdown(src);
       expect(h).not.toContain("<a");
       expect(h).toContain("x");
     }
   });
   it("allows http(s) and mailto, opened safely", () => {
-    const h = renderMarkdown("[a](https://e.com/?q=1&r=\"2\") [m](mailto:a@b.c)");
+    const h = renderMarkdown('[a](https://e.com/?q=1&r="2") [m](mailto:a@b.c)');
     expect(h).toContain('rel="noreferrer noopener"');
     expect(h).toContain('target="_blank"');
     expect(h).toContain("mailto:a@b.c");
@@ -46,7 +53,9 @@ describe("document rendering", () => {
     expect(html("## Why AT-042?")).toBe(
       '<h2 id="why-at-042">Why <a data-ticket="AT-042" tabindex="0">AT-042</a>?</h2>\n',
     );
-    expect(html("`AT-1` and [AT-2](https://x.test)")).not.toContain("data-ticket");
+    expect(html("`AT-1` and [AT-2](https://x.test)")).not.toContain(
+      "data-ticket",
+    );
   });
   it("turns relative .md and #anchor links into in-app links, drops other relative ones", () => {
     expect(html("[a](AT-1.md) [b](#why) [c](x/y.png)")).toBe(
@@ -77,5 +86,38 @@ describe("block headings", () => {
       undefined,
       { depth: 3, text: "Two words", id: "two-words" },
     ]);
+  });
+});
+
+describe("at:// links", () => {
+  const doc = (src: string) => lexBlocks(src).map(renderBlock).join("");
+  it("become in-app links wherever they are written, in chat and documents", () => {
+    for (const render of [renderMarkdown, doc]) {
+      const h = render(
+        "See at://code/src/a.rs#L2-3, `at://ticket/AT-4` and [the plan](at://doc/DESIGN.md#links).",
+      );
+      expect(h).toContain(
+        '<a class="at" data-at="at://code/src/a.rs#L2-3" title="at://code/src/a.rs#L2-3" tabindex="0">a.rs:2–3</a>,',
+      );
+      expect(h).toContain('data-at="at://ticket/AT-4"');
+      expect(h).toContain(
+        'data-at="at://doc/DESIGN.md#links" title="at://doc/DESIGN.md#links" tabindex="0">the plan</a>',
+      );
+      expect(h).not.toContain("href=");
+    }
+  });
+  it("leave malformed addresses and code blocks alone, and escape what they hold", () => {
+    const h = renderMarkdown(
+      'at://doc/../x and at://ticket/"><script> and\n\n```\nat://ticket/AT-1\n```',
+    );
+    expect(h).not.toContain("data-at");
+    expect(h).not.toContain("<script");
+    const label = renderMarkdown("at://doc/a%3Cb%3E.md");
+    expect(label).toContain(">a&lt;b&gt;.md</a>");
+  });
+  it("still link ticket ids around them in documents", () => {
+    expect(doc("AT-1 then at://ticket/AT-2")).toMatch(
+      /data-ticket="AT-1".*data-at="at:\/\/ticket\/AT-2"/,
+    );
   });
 });

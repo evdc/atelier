@@ -1,8 +1,16 @@
-import { createEffect, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
+import {
+  createEffect,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+  type JSX,
+} from "solid-js";
 import type { DocRow } from "../../gen/DocRow";
 import { split, toggleCheck } from "../../lib/frontmatter";
 import { saveEdit, type DocHandle } from "../../lib/docwrite";
 import type { Conn } from "../../lib/conn";
+import { useFollow } from "../Links";
 import { lexBlocks, renderBlock, type Block, type Heading } from "../mdrender";
 
 /** The first blocks render at once; the rest in frames of at most this many milliseconds. */
@@ -48,7 +56,8 @@ export function Doc(props: {
   const fill = (el: HTMLElement, b: Block) => {
     el.innerHTML = renderBlock(b);
     // The reader's view of a file they can't write.
-    if (props.readOnly) el.querySelectorAll("input").forEach((i) => (i.disabled = true));
+    if (props.readOnly)
+      el.querySelectorAll("input").forEach((i) => (i.disabled = true));
   };
   // Blocks past the first screenful are filled a few milliseconds' worth per frame, so opening a long file never
   // holds the main thread. They exist (empty, in order) from the start; a block is only ticked once filled, and
@@ -70,7 +79,9 @@ export function Doc(props: {
   };
   const api: DocApi = {
     scrollTo(id) {
-      const el = root.querySelector<HTMLElement>(`.blk[data-h="${CSS.escape(id)}"]`);
+      const el = root.querySelector<HTMLElement>(
+        `.blk[data-h="${CSS.escape(id)}"]`,
+      );
       if (!el) return false;
       drain((x) => x === el || !todo.length);
       el.scrollIntoView({ block: "start" });
@@ -101,7 +112,8 @@ export function Doc(props: {
         if (fresh) el.classList.add("flash");
       }
       next.set(b.key, el);
-      if (root.children[i] !== el) root.insertBefore(el, root.children[i] ?? null);
+      if (root.children[i] !== el)
+        root.insertBefore(el, root.children[i] ?? null);
     });
     for (const [k, el] of els) if (!next.has(k)) el.remove();
     els.clear();
@@ -110,11 +122,13 @@ export function Doc(props: {
     if (todo.length && !raf) raf = requestAnimationFrame(step);
   });
 
+  const follow = useFollow();
   const onClick = (e: MouseEvent) => {
     const t = e.target as Element;
     const a = t.closest?.("a");
     if (a) {
-      if (a.dataset.ticket) props.onTicket?.(a.dataset.ticket);
+      if (a.dataset.at) follow(a.dataset.at, props.row.project);
+      else if (a.dataset.ticket) props.onTicket?.(a.dataset.ticket);
       else if (a.dataset.anchor) api.scrollTo(a.dataset.anchor);
       else if (a.dataset.doc) {
         const id = /(?:^|\/)(AT-\d+)\.md(?:#.*)?$/.exec(a.dataset.doc)?.[1];
@@ -132,14 +146,17 @@ export function Doc(props: {
       const expect = li.dataset.t!;
       // The box has already flipped: that is the optimistic state, until the row agrees (the block repaints) or
       // the save fails and it flips back.
-      saveEdit(props.conn, props.handle, (text) => toggleCheck(text, index, expect)).catch((err: unknown) => {
+      saveEdit(props.conn, props.handle, (text) =>
+        toggleCheck(text, index, expect),
+      ).catch((err: unknown) => {
         t.checked = !t.checked;
         showFail(err);
       });
     }
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Enter" && (e.target as HTMLElement).matches?.("a[tabindex]")) (e.target as HTMLElement).click();
+    if (e.key === "Enter" && (e.target as HTMLElement).matches?.("a[tabindex]"))
+      (e.target as HTMLElement).click();
   };
 
   const fields = () => split(props.row.text).fields;
@@ -168,7 +185,9 @@ export function Doc(props: {
         {props.header}
       </Show>
       <Show when={fail()}>
-        <p class="doc-fail err" role="alert">{fail()}</p>
+        <p class="doc-fail err" role="alert">
+          {fail()}
+        </p>
       </Show>
       <div class="md body" ref={root} onClick={onClick} onKeyDown={onKey} />
     </div>

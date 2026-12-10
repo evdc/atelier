@@ -1,4 +1,16 @@
-import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch, type Accessor } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+  Switch,
+  type Accessor,
+} from "solid-js";
 import type { SessionRow } from "../gen/SessionRow";
 import type { Item } from "../agents/model";
 import type { LiveTranscript } from "../agents/transcript";
@@ -17,7 +29,17 @@ import { Markdown } from "./Markdown";
 // per-kind estimate. Spacers stand in for everything outside the window.
 const GAP = 12; // matches .tx gap; folded into every cached height
 const OVERSCAN = 600;
-const EST: Record<Item["k"], number> = { user: 56, message: 90, text: 110, thinking: 24, control: 24, tool: 26, permission: 70, turn: 20, note: 24 };
+const EST: Record<Item["k"], number> = {
+  user: 56,
+  message: 90,
+  text: 110,
+  thinking: 24,
+  control: 24,
+  tool: 26,
+  permission: 70,
+  turn: 20,
+  note: 24,
+};
 
 interface Win {
   s: number;
@@ -25,27 +47,36 @@ interface Win {
   top: number;
   bot: number;
 }
-const sameWin = (a: Win, b: Win) => a.s === b.s && a.e === b.e && a.top === b.top && a.bot === b.bot;
+const sameWin = (a: Win, b: Win) =>
+  a.s === b.s && a.e === b.e && a.top === b.top && a.bot === b.bot;
 
-export function TranscriptView(props: { live: LiveTranscript; session: Accessor<SessionRow> }) {
+export function TranscriptView(props: {
+  live: LiveTranscript;
+  session: Accessor<SessionRow>;
+}) {
   const { t, streaming, ready } = props.live;
   let pane!: HTMLDivElement;
   const heights = new Map<string, number>();
   // Indices are always < length; `undefined` only satisfies noUncheckedIndexedAccess.
-  const h = (it: Item | undefined) => (it ? (heights.get(it.id) ?? EST[it.k] + GAP) : 0);
+  const h = (it: Item | undefined) =>
+    it ? (heights.get(it.id) ?? EST[it.k] + GAP) : 0;
   // Only the newest pending permission takes the ⌘↵ / ⌘⌫ shortcuts. Read through the
   // permission index, so this doesn't touch every item of a long transcript.
   const newestAsk = createMemo(() => {
     let best = -1;
     for (const i of Object.values(t.perms)) {
       const it = t.items[i];
-      if (i > best && it?.k === "permission" && it.state === "pending") best = i;
+      if (i > best && it?.k === "permission" && it.state === "pending")
+        best = i;
     }
     return best < 0 ? null : (t.items[best]?.id ?? null);
   });
   // Follow new output only while the reader is at the bottom.
   let stick = true;
-  const [win, setWin] = createSignal<Win>({ s: 0, e: 0, top: 0, bot: 0 }, { equals: sameWin });
+  const [win, setWin] = createSignal<Win>(
+    { s: 0, e: 0, top: 0, bot: 0 },
+    { equals: sameWin },
+  );
   const slice = createMemo(() => t.items.slice(win().s, win().e));
 
   const sync = () => {
@@ -97,7 +128,11 @@ export function TranscriptView(props: { live: LiveTranscript; session: Accessor<
       const prev = heights.get(id) ?? Number(el.dataset.est);
       heights.set(id, next);
       // An item above the viewport changed height: hold the reader's place.
-      if (!stick && next !== prev && el.getBoundingClientRect().top < pane.getBoundingClientRect().top) {
+      if (
+        !stick &&
+        next !== prev &&
+        el.getBoundingClientRect().top < pane.getBoundingClientRect().top
+      ) {
         pane.scrollTop += next - prev;
       }
     }
@@ -126,7 +161,12 @@ export function TranscriptView(props: { live: LiveTranscript; session: Accessor<
                 onCleanup(() => ro.unobserve(el));
               }}
             >
-              <ItemView item={item} prev={t.items[win().s + i() - 1]} session={props.session} newestAsk={newestAsk} />
+              <ItemView
+                item={item}
+                prev={t.items[win().s + i() - 1]}
+                session={props.session}
+                newestAsk={newestAsk}
+              />
             </div>
           )}
         </For>
@@ -160,18 +200,34 @@ function ItemView(props: {
             <div class="body">{u().text}</div>
             <Show when={u().images.length}>
               <div class="imgs">
-                <For each={u().images}>{(i) => <img src={dataUrl(i)} loading="lazy" decoding="async" alt="attached" />}</For>
+                <For each={u().images}>
+                  {(i) => (
+                    <img
+                      src={dataUrl(i)}
+                      loading="lazy"
+                      decoding="async"
+                      alt="attached"
+                    />
+                  )}
+                </For>
               </div>
             </Show>
           </div>
         )}
       </Match>
-      <Match when={it.k === "message" && it}>{(m) => <AgentMessageCard item={m()} />}</Match>
+      <Match when={it.k === "message" && it}>
+        {(m) => (
+          <AgentMessageCard item={m()} project={props.session().project} />
+        )}
+      </Match>
       <Match when={it.k === "text" && it}>
         {(m) => (
-          <div class="msg" classList={{ sub: !!m().sub, cont: props.prev?.k === "text" }}>
+          <div
+            class="msg"
+            classList={{ sub: !!m().sub, cont: props.prev?.k === "text" }}
+          >
             <span class="who agent" />
-            <Markdown text={m().text} />
+            <Markdown text={m().text} project={props.session().project} />
           </div>
         )}
       </Match>
@@ -183,21 +239,39 @@ function ItemView(props: {
           </details>
         )}
       </Match>
-      <Match when={it.k === "control" && it}>{(c) => <ControlView name={c().name} text={c().text} />}</Match>
-      <Match when={it.k === "tool" && it}>{(tool) => <ToolView tool={tool()} cwd={props.session().workspace.path} />}</Match>
+      <Match when={it.k === "control" && it}>
+        {(c) => <ControlView name={c().name} text={c().text} />}
+      </Match>
+      <Match when={it.k === "tool" && it}>
+        {(tool) => (
+          <ToolView tool={tool()} cwd={props.session().workspace.path} />
+        )}
+      </Match>
       <Match when={it.k === "permission" && it}>
-        {(p) => <Ask item={p()} session={props.session} newest={() => props.newestAsk() === p().id} />}
+        {(p) => (
+          <Ask
+            item={p()}
+            session={props.session}
+            newest={() => props.newestAsk() === p().id}
+          />
+        )}
       </Match>
       <Match when={it.k === "turn" && it}>
         {(turn) => (
           <div class="turn" classList={{ err: turn().error }}>
-            {[turn().error ? "stopped" : "", turn().cost != null ? usd(turn().cost!) : "", seconds(turn().ms)]
+            {[
+              turn().error ? "stopped" : "",
+              turn().cost != null ? usd(turn().cost!) : "",
+              seconds(turn().ms),
+            ]
               .filter(Boolean)
               .join(" · ")}
           </div>
         )}
       </Match>
-      <Match when={it.k === "note" && it}>{(n) => <p class={`note ${n().tone}`}>{n().text}</p>}</Match>
+      <Match when={it.k === "note" && it}>
+        {(n) => <p class={`note ${n().tone}`}>{n().text}</p>}
+      </Match>
     </Switch>
   );
 }
@@ -218,11 +292,21 @@ function ControlView(props: { name: string; text: string }) {
 type ToolItem = Extract<Item, { k: "tool" }>;
 
 /** A message from another session: gold rule, the sender (linked, title live), their words as markdown. */
-function AgentMessageCard(props: { item: Extract<Item, { k: "message" }> }) {
+function AgentMessageCard(props: {
+  item: Extract<Item, { k: "message" }>;
+  project: string;
+}) {
   const { sessions } = useApp();
   const from = () => sessions.get(props.item.from);
   const to = (at?: number) =>
-    from() ? href({ name: "sessions", project: from()!.project, session: props.item.from, at }) : undefined;
+    from()
+      ? href({
+          name: "sessions",
+          project: from()!.project,
+          session: props.item.from,
+          at,
+        })
+      : undefined;
   return (
     <div class="msg agent-msg">
       <div class="from">
@@ -231,7 +315,7 @@ function AgentMessageCard(props: { item: Extract<Item, { k: "message" }> }) {
           "{from()?.title ?? props.item.from.slice(0, 8)}"
         </a>
       </div>
-      <Markdown text={props.item.text} />
+      <Markdown text={props.item.text} project={props.project} />
       <Show when={props.item.refs.length > 0}>
         <div class="refs">
           <For each={props.item.refs}>{(n) => <a href={to(n)}>#{n}</a>}</For>
@@ -244,12 +328,25 @@ function AgentMessageCard(props: { item: Extract<Item, { k: "message" }> }) {
 /** A `send` call in the sender's transcript: where it went and how it began. */
 function SendLine(props: { to: string; line: string }) {
   const { sessions } = useApp();
-  const target = () => (props.to.length >= 4 ? sessions.list().find((s) => s.id.startsWith(props.to)) : undefined);
+  const target = () =>
+    props.to.length >= 4
+      ? sessions.list().find((s) => s.id.startsWith(props.to))
+      : undefined;
   return (
     <div class="send-line">
       <span class="arrow">→</span>{" "}
       <Show when={target()} fallback={<span>"{props.to.slice(0, 8)}"</span>}>
-        {(s) => <a href={href({ name: "sessions", project: s().project, session: s().id })}>"{s().title}"</a>}
+        {(s) => (
+          <a
+            href={href({
+              name: "sessions",
+              project: s().project,
+              session: s().id,
+            })}
+          >
+            "{s().title}"
+          </a>
+        )}
       </Show>
       <span class="faint"> {props.line}</span>
     </div>
@@ -261,9 +358,22 @@ function SpawnCard(props: { id: string; tool: ToolItem }) {
   const { sessions } = useApp();
   const child = () => sessions.get(props.id);
   return (
-    <a class="spawn-card" href={href({ name: "sessions", project: child()?.project ?? "", session: props.id })}>
+    <a
+      class="spawn-card"
+      href={href({
+        name: "sessions",
+        project: child()?.project ?? "",
+        session: props.id,
+      })}
+    >
       <i class={`st ${child() ? dotClass(child()!) : "idle"}`} />
-      <span class="t">{child()?.title ?? String((props.tool.input as { title?: string })?.title ?? "spawned session")}</span>
+      <span class="t">
+        {child()?.title ??
+          String(
+            (props.tool.input as { title?: string })?.title ??
+              "spawned session",
+          )}
+      </span>
       <span class="faint">{child()?.status ?? ""}</span>
     </a>
   );
@@ -274,8 +384,14 @@ function ToolView(props: { tool: ToolItem; cwd: string }) {
   const spawned = () => spawnedId(tool().name, tool().result);
   const sent = () => sendSummary(tool().name, tool().input);
   return (
-    <Show when={!sent()} fallback={<SendLine to={sent()!.to} line={sent()!.line} />}>
-      <Show when={spawned()} fallback={<PlainTool tool={tool()} cwd={props.cwd} />}>
+    <Show
+      when={!sent()}
+      fallback={<SendLine to={sent()!.to} line={sent()!.line} />}
+    >
+      <Show
+        when={spawned()}
+        fallback={<PlainTool tool={tool()} cwd={props.cwd} />}
+      >
         {(id) => <SpawnCard id={id()} tool={tool()} />}
       </Show>
     </Show>
@@ -288,13 +404,21 @@ function PlainTool(props: { tool: ToolItem; cwd: string }) {
   return (
     <details
       class="tool"
-      classList={{ err: !!tool().result?.error, "open-ish": !tool().result, sub: !!tool().sub }}
+      classList={{
+        err: !!tool().result?.error,
+        "open-ish": !tool().result,
+        sub: !!tool().sub,
+      }}
       onToggle={(e) => setOpen(e.currentTarget.open)}
     >
       <summary>
         <b>{tool().name}</b>
-        <span class="arg">{summarize(tool().name, tool().input, props.cwd)}</span>
-        <Show when={toolStat(tool().name, tool().input, tool().result)}>{(s) => <span class="stat">{s()}</span>}</Show>
+        <span class="arg">
+          {summarize(tool().name, tool().input, props.cwd)}
+        </span>
+        <Show when={toolStat(tool().name, tool().input, tool().result)}>
+          {(s) => <span class="stat">{s()}</span>}
+        </Show>
       </summary>
       <Show when={open()}>
         <ToolBody tool={tool()} />
@@ -303,4 +427,5 @@ function PlainTool(props: { tool: ToolItem; cwd: string }) {
   );
 }
 
-const seconds = (ms: number | null) => (ms == null ? "" : ms < 1000 ? `${ms}ms` : `${Math.round(ms / 1000)}s`);
+const seconds = (ms: number | null) =>
+  ms == null ? "" : ms < 1000 ? `${ms}ms` : `${Math.round(ms / 1000)}s`;

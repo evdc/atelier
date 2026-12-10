@@ -96,7 +96,7 @@ async fn tools_list_describes_every_tool() {
     let (app, _t) = app().await;
     let r = handle(&app, &SessionId::generate(), call(1, "tools/list", Value::Null)).await.unwrap();
     let names: Vec<_> = r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["sessions", "read", "send", "spawn"]);
+    assert_eq!(names, ["sessions", "read", "send", "spawn", "links"]);
     for t in r["result"]["tools"].as_array().unwrap() {
         assert_eq!(t["inputSchema"]["type"], "object");
         assert!(!t["description"].as_str().unwrap().is_empty());
@@ -186,9 +186,38 @@ fn the_appended_prompt_is_short_and_says_who_you_are() {
     let long = format!("A \"quoted\"\ntitle {}", "x".repeat(300));
     for title in ["Fix login", long.as_str(), ""] {
         let p = system_prompt(&id, title);
-        assert!(p.chars().count() < 600, "{} chars", p.chars().count());
+        assert!(p.chars().count() < 1000, "{} chars", p.chars().count());
         assert!(p.contains(id.as_str()) && p.contains("`sessions`") && p.contains("`read`") && p.contains("atelier"));
+        assert!(p.contains("at://code/") && p.contains("`links`"));
         assert!(!p.contains('\n'));
     }
     assert!(system_prompt(&id, "Fix login").contains("(\"Fix login\")"));
+}
+
+#[tokio::test]
+async fn links_tool_lists_both_directions_with_titles() {
+    let (app, _t) = app().await;
+    let p = project(&app, "mine").await;
+    let (me, other) = (session(&app, &p, "Me").await, session(&app, &p, "Other").await);
+    let say = UserMessage { text: format!("compare with at://session/{me} and at://ticket/AT-9"), images: vec![] };
+    app.store.append_one(NewEvent::new(stream::session(&p, &other), Actor::User, &say)).await.unwrap();
+    let links = |args: Value| {
+        let (app, me) = (app.clone(), me.clone());
+        async move { handle(&app, &me, call(1, "tools/call", json!({"name": "links", "arguments": args}))).await.unwrap() }
+    };
+
+    let out = text(&links(json!({})).await).to_string();
+    assert!(
+        out.contains(&format!("← at://session/{other}#")) && out.contains("(\"Other\") mentions: compare with"),
+        "{out}"
+    );
+    let out = text(&links(json!({"address": "at://ticket/AT-9"})).await).to_string();
+    assert!(out.starts_with("Links of at://ticket/AT-9") && out.contains("mentions"), "{out}");
+    let out = text(&links(json!({"address": format!("at://session/{other}")})).await).to_string();
+    assert!(
+        out.contains("→ mentions at://ticket/AT-9") && out.contains(&format!("→ mentions at://session/{me} (\"Me\")")),
+        "{out}"
+    );
+    assert_eq!(text(&links(json!({"address": "at://doc/x.md"})).await), "Nothing links to or from at://doc/x.md yet.");
+    assert_eq!(links(json!({"address": "AT-9"})).await["error"]["code"], INVALID_PARAMS);
 }

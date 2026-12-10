@@ -11,6 +11,7 @@ pub mod board;
 pub mod doc;
 pub mod files;
 pub mod frontmatter;
+pub mod links;
 pub mod projects;
 pub mod search;
 pub mod sessions;
@@ -34,6 +35,7 @@ pub fn projections() -> Vec<Box<dyn Projection>> {
         Box::new(tickets::Tickets),
         Box::new(board::Board),
         Box::new(search::Search),
+        Box::new(links::Links),
     ]
 }
 
@@ -53,6 +55,8 @@ pub fn snapshot(c: &Connection, view: ViewName, scope: Option<&str>) -> Result<V
         }),
         // Live state of the server, not of the log: `sync` serves it from [`crate::terminal`].
         ViewName::Terminals => Vec::new(),
+        // Links of one thing; without a scope there's no thing to mean.
+        ViewName::Links => to_values(scope.map(|s| links::list(c, s)).transpose()?.unwrap_or_default()),
     })
 }
 
@@ -67,6 +71,7 @@ pub fn row(c: &Connection, view: ViewName, key: &str) -> Result<Option<Value>> {
         ViewName::Docs => doc::entry(c, key)?.map(to_value),
         ViewName::Board => Some(to_value(board::get(c, key)?)),
         ViewName::Terminals => None,
+        ViewName::Links => links::get(c, key)?.map(to_value),
     })
 }
 

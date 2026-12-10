@@ -975,7 +975,12 @@ async fn agents_see_other_sessions_through_the_mcp_server() {
         rows.into_iter().find(|r| r.id.as_str() == ws["id"].as_str().unwrap()).unwrap().workspace.path
     };
     let args = std::fs::read_to_string(git_out_path(Path::new(&wpath), "--git-dir").join("atelier-fake-args")).unwrap();
-    assert!(args.contains("--allowedTools mcp__atelier__sessions,mcp__atelier__read,mcp__atelier__send"), "{args}");
+    assert!(
+        args.contains(
+            "--allowedTools mcp__atelier__sessions,mcp__atelier__read,mcp__atelier__send,mcp__atelier__links"
+        ),
+        "{args}"
+    );
     assert!(args.contains(&format!("--append-system-prompt You are Atelier session {}", ws["id"].as_str().unwrap())));
     let token = args.split("Bearer ").nth(1).unwrap().split('"').next().unwrap().to_owned();
 
@@ -2028,4 +2033,64 @@ async fn a_project_made_a_repository_later_can_have_worktrees() {
     c.rpc("session.create", json!({"project": project, "prompt": "hi"})).await;
     let row = c.until(|m| session_row_matches(m, |r| r["workspace"]["mode"] == "worktree")).await;
     assert!(Path::new(row["upsert"][0]["workspace"]["path"].as_str().unwrap()).join(".git").exists());
+}
+
+#[tokio::test]
+async fn links_view_gathers_addresses_from_files_and_sessions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = repo_with_commit(tmp.path()).await;
+    let tickets = repo.join(".atelier/tickets");
+    std::fs::create_dir_all(&tickets).unwrap();
+    let ticket = tickets.join("AT-1.md");
+    std::fs::write(&ticket, "---\nid: AT-1\nstatus: open\n---\nThe bug is at://code/src/main.rs#L3-9.\n").unwrap();
+    let (app, addr) = boot(tmp.path(), Duration::from_secs(600)).await;
+    let mut c = Client::connect(addr, "secret").await;
+    let project = c.rpc("project.add", json!({"path": repo.to_str().unwrap()})).await["id"].clone();
+    let p = project.as_str().unwrap();
+    let created = c
+        .rpc("session.create", json!({"project": project, "ticket": "AT-1", "prompt": "Fix at://ticket/AT-1 please"}))
+        .await;
+    let sid = created["id"].as_str().unwrap().to_owned();
+
+    // A ticket's links: what it points at (from its file) and what points at it (the session, twice over).
+    c.send(json!({"t": "watch", "id": 3, "view": "links", "scope": format!("p/{p}/ticket/AT-1")})).await;
+    let rels = |c: &Client| {
+        let mut rels: Vec<String> = c
+            .seen
+            .iter()
+            .filter(|m| m["watch"] == 3)
+            .flat_map(|m| m["rows"].as_array().or(m["upsert"].as_array()).cloned().unwrap_or_default())
+            .map(|r| {
+                format!(
+                    "{} {} {}",
+                    r["src"].as_str().unwrap(),
+                    r["rel"].as_str().unwrap(),
+                    r["dst_url"].as_str().unwrap()
+                )
+            })
+            .collect();
+        rels.sort();
+        rels.dedup();
+        rels
+    };
+    let want = [
+        format!("p/{p}/ticket/AT-1 mentions at://code/src/main.rs#L3-9"),
+        format!("s/{sid} mentions at://ticket/AT-1"),
+        format!("s/{sid} works-on at://ticket/AT-1"),
+    ];
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while rels(&c) != want {
+        assert!(tokio::time::Instant::now() < deadline, "{:?}", rels(&c));
+        let _ =
+            tokio::time::timeout(Duration::from_millis(200), c.until(|m| m["watch"] == 3 && m["t"] == "patch")).await;
+    }
+
+    // Editing the file drops the link it no longer has, and the code range's own watch hears it.
+    c.send(json!({"t": "watch", "id": 4, "view": "links", "scope": format!("p/{p}/file/src/main.rs")})).await;
+    let snap = c.until(|m| m["t"] == "snapshot" && m["watch"] == 4).await;
+    let key = snap["rows"][0]["key"].clone();
+    assert_eq!(snap["rows"][0]["src_url"], "at://ticket/AT-1");
+    std::fs::write(&ticket, "---\nid: AT-1\nstatus: open\n---\nNo links now.\n").unwrap();
+    c.until(|m| m["watch"] == 4 && m["remove"].as_array().is_some_and(|r| r.contains(&key))).await;
+    app.supervisor.shutdown().await;
 }

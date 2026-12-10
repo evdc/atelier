@@ -2029,3 +2029,51 @@ async fn a_project_made_a_repository_later_can_have_worktrees() {
     let row = c.until(|m| session_row_matches(m, |r| r["workspace"]["mode"] == "worktree")).await;
     assert!(Path::new(row["upsert"][0]["workspace"]["path"].as_str().unwrap()).join(".git").exists());
 }
+
+#[tokio::test]
+async fn large_messages_arrive_deflated_only_for_clients_that_ask() {
+    use std::io::Read;
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    let (app, addr) = boot(tmp.path(), Duration::from_secs(600)).await;
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]);
+    let prompt = "a long prompt that compresses well ".repeat(1000);
+    let mut plain = Client::connect(addr, "secret").await;
+    let (_, _, stream) = session_in_project(&mut plain, &repo, &prompt).await;
+
+    // An old client: the same history as text.
+    plain.send(json!({"t": "sub", "id": 7, "filter": {"stream": stream}, "from": 1})).await;
+    plain.until(|m| m["t"] == "live" && m["sub"] == 7).await;
+    assert!(plain.event_kinds().contains(&"user.message".to_owned()));
+
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws")).await.unwrap();
+    let hello = json!({"t": "hello", "protocol": 1, "client": "e2e", "token": "secret", "deflate": true});
+    ws.send(Message::Text(hello.to_string().into())).await.unwrap();
+    ws.send(Message::Text(json!({"t": "sub", "id": 1, "filter": {"stream": stream}, "from": 1}).to_string().into()))
+        .await
+        .unwrap();
+    let mut msgs = Vec::new();
+    let mut deflated = 0;
+    while !msgs.iter().any(|m: &Value| m["t"] == "live") {
+        let frame = tokio::time::timeout(Duration::from_secs(10), ws.next()).await.unwrap().unwrap().unwrap();
+        let text = match frame {
+            Message::Text(t) => t.to_string(),
+            Message::Binary(b) => {
+                assert_eq!(b[..4], atelier_proto::DEFLATED.to_be_bytes());
+                deflated += 1;
+                let mut s = String::new();
+                flate2::read::ZlibDecoder::new(&b[4..]).read_to_string(&mut s).unwrap();
+                s
+            }
+            _ => continue,
+        };
+        msgs.push(serde_json::from_str(&text).unwrap());
+    }
+    assert_eq!(msgs[0]["t"], "welcome", "small messages stay text");
+    assert_eq!(deflated, 1, "only the history page is large");
+    let events = msgs.iter().find(|m| m["t"] == "events").unwrap();
+    assert!(events["events"].as_array().unwrap().iter().any(|e| e["body"]["text"] == prompt));
+    app.supervisor.shutdown().await;
+}

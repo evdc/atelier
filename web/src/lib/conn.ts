@@ -17,6 +17,10 @@ export const PROTOCOL = 1;
 /** atelier_proto::SCHEMA, which says when it is bumped (conn.test.ts keeps the two equal). */
 export const SCHEMA = 2;
 
+/** atelier_proto::DEFLATED: a binary frame with this prefix is one deflated JSON message, not terminal output. */
+export const DEFLATED = 0xffffffff;
+const canInflate = typeof DecompressionStream !== "undefined";
+
 export type ConnState = "connecting" | "open" | "offline" | "rejected";
 
 export interface ServerConfig {
@@ -179,12 +183,18 @@ export class Conn {
     ws.binaryType = "arraybuffer";
     this.ws = ws;
     ws.onopen = () => {
-      ws.send(JSON.stringify({ t: "hello", protocol: PROTOCOL, client: navigator.userAgent, token: this.cfg.token || undefined } satisfies ClientMsg));
+      const hello: ClientMsg = { t: "hello", protocol: PROTOCOL, client: navigator.userAgent, token: this.cfg.token || undefined, deflate: canInflate || undefined };
+      ws.send(JSON.stringify(hello));
     };
-    ws.onmessage = (e) => {
-      if (typeof e.data === "string") batch(() => this.receive(JSON.parse(e.data as string) as ServerMsg));
-      else this.termData(e.data as ArrayBuffer);
-    };
+    // A failed frame leaves a gap; reconnecting resumes from the last seq actually handled.
+    ws.onmessage = inbox(
+      (data) => {
+        if (this.ws !== ws) return;
+        if (typeof data === "string") batch(() => this.receive(JSON.parse(data) as ServerMsg));
+        else this.termData(data);
+      },
+      () => ws.close(),
+    );
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.ws = null;
@@ -273,6 +283,44 @@ export class Conn {
   private sendIfOpen(m: ClientMsg) {
     if (this.state() === "open") this.send(m);
   }
+}
+
+type Frame = string | ArrayBuffer;
+
+const isDeflated = (f: Frame): f is ArrayBuffer => typeof f !== "string" && f.byteLength >= 4 && new DataView(f).getUint32(0) === DEFLATED;
+
+async function inflate(f: ArrayBuffer): Promise<string> {
+  const body = new Blob([new Uint8Array(f, 4)]).stream().pipeThrough(new DecompressionStream("deflate"));
+  return new Response(body).text();
+}
+
+/** A socket's `onmessage`: hands frames to `deliver` in arrival order, inflating deflated ones first. Synchronous
+ *  while nothing is inflating, so live traffic pays nothing. After a failure (`fail`), delivers nothing more. */
+export function inbox(deliver: (f: Frame) => void, fail: () => void): (e: { data: unknown }) => void {
+  let tail = Promise.resolve();
+  let inflating = 0;
+  let broken = false;
+  return (e) => {
+    const f = e.data as Frame;
+    if (broken) return;
+    if (!inflating && !isDeflated(f)) {
+      deliver(f);
+      return;
+    }
+    inflating++;
+    // Inflate now, in parallel with whatever is ahead; deliver in turn.
+    const ready = isDeflated(f) ? inflate(f) : Promise.resolve(f);
+    tail = tail
+      .then(() => ready)
+      .then((g) => {
+        if (!broken) deliver(g);
+      })
+      .catch(() => {
+        if (!broken) fail();
+        broken = true;
+      })
+      .finally(() => inflating--);
+  };
 }
 
 declare const __ATELIER_DEV__: ServerConfig | null;

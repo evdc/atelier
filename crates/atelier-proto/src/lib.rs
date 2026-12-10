@@ -32,6 +32,11 @@ pub const PROTOCOL: u32 = 1;
 /// needs updating. `web/src/lib/conn.ts` holds the client's copy; a test keeps them equal.
 pub const SCHEMA: u32 = 2;
 
+/// Binary frames starting with this big-endian u32 hold one server message as zlib-deflated JSON, instead of
+/// terminal output (whose ids are small counters). Only sent to clients that asked for them in `hello`; large
+/// history pages shrink ~7x, which is most of the wait for a long session on a phone.
+pub const DEFLATED: u32 = u32::MAX;
+
 pub type SubId = u32;
 pub type WatchId = u32;
 pub type RpcId = u32;
@@ -50,6 +55,10 @@ pub enum ClientMsg {
         #[serde(default)]
         #[ts(optional)]
         token: Option<String>,
+        /// The client can inflate [`DEFLATED`] frames. Without it, every message stays a text frame.
+        #[serde(default)]
+        #[ts(optional)]
+        deflate: Option<bool>,
     },
     Sub {
         id: SubId,

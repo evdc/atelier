@@ -18,6 +18,7 @@ atelier-driver.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 dirs.workspace = true
+flate2 = "1"
 futures.workspace = true
 libc = "0.2"
 notify.workspace = true

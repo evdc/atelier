@@ -7,7 +7,11 @@ export type ClientMsg = { "t": "hello", protocol: number,
 /**
  * Free-form client description, for logs.
  */
-client: string, token?: string, } | { "t": "sub", id: number, filter: StreamFilter, 
+client: string, token?: string, 
+/**
+ * The client can inflate [`DEFLATED`] frames. Without it, every message stays a text frame.
+ */
+deflate?: boolean, } | { "t": "sub", id: number, filter: StreamFilter, 
 /**
  * First seq wanted (1 = from the beginning).
  */

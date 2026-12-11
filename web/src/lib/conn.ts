@@ -15,9 +15,9 @@ import { savedServer } from "./server";
 
 export const PROTOCOL = 1;
 /** atelier_proto::SCHEMA, which says when it is bumped (conn.test.ts keeps the two equal). */
-export const SCHEMA = 5;
+export const SCHEMA = 6;
 /** First schema whose servers answer `ping`. Against older ones there is no heartbeat (they'd never answer it). */
-const PONG_SCHEMA = 5;
+const PONG_SCHEMA = 6;
 
 /** atelier_proto::DEFLATED: a binary frame with this prefix is one deflated JSON message, not terminal output. */
 export const DEFLATED = 0xffffffff;

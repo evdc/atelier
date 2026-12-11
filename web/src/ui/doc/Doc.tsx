@@ -20,6 +20,8 @@ const BUDGET_MS = 6;
 export interface DocApi {
   /** Scrolls the heading with this id to the top, . */
   scrollTo(id: string): boolean;
+  /** The element holding the rendered text. */
+  el(): HTMLElement;
 }
 
 /** A Markdown file, read-first. Each top-level block is its own element, kept while its source is unchanged, so a
@@ -40,6 +42,8 @@ export function Doc(props: {
   /** The document's headings, whenever its text changes. */
   onOutline?: (h: Heading[]) => void;
   onApi?: (api: DocApi) => void;
+  /** Every block has its text: after the first render's deferred blocks are filled, and after each update. */
+  onPaint?: () => void;
 }) {
   const [fail, setFail] = createSignal("");
   let failTimer = 0;
@@ -76,6 +80,7 @@ export function Doc(props: {
     const t0 = performance.now();
     drain(() => performance.now() - t0 > BUDGET_MS);
     raf = todo.length ? requestAnimationFrame(step) : 0;
+    if (!raf) props.onPaint?.();
   };
   const api: DocApi = {
     scrollTo(id) {
@@ -87,6 +92,7 @@ export function Doc(props: {
       el.scrollIntoView({ block: "start" });
       return true;
     },
+    el: () => root,
   };
   props.onApi?.(api);
   // Only the first render defers: a later update (an agent's edit) fills its blocks at once, after finishing any
@@ -120,6 +126,7 @@ export function Doc(props: {
     next.forEach((el, k) => els.set(k, el));
     first = false;
     if (todo.length && !raf) raf = requestAnimationFrame(step);
+    else if (!todo.length) queueMicrotask(() => props.onPaint?.());
   });
 
   const follow = useFollow();

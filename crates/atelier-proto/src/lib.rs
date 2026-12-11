@@ -16,7 +16,7 @@ pub mod local;
 
 use std::sync::Arc;
 
-use atelier_core::domain::{AgentKind, Effort, PermissionDecision, Workspace, WorkspaceMode};
+use atelier_core::domain::{AgentKind, Effort, PermissionDecision, Quote, Workspace, WorkspaceMode};
 use atelier_core::stream::StreamFilter;
 use atelier_core::{Event, ProjectId, Seq, SessionId};
 use serde::{Deserialize, Serialize};
@@ -30,7 +30,7 @@ pub const PROTOCOL: u32 = 1;
 /// Bump whenever a view row, call or result gains something a client relies on. Old and new still talk (it isn't
 /// [`PROTOCOL`]): a client newer than its server fills the missing row fields with defaults and says the server
 /// needs updating. `web/src/lib/conn.ts` holds the client's copy; a test keeps them equal.
-pub const SCHEMA: u32 = 5;
+pub const SCHEMA: u32 = 6;
 
 /// Binary frames starting with this big-endian u32 hold one server message as zlib-deflated JSON, instead of
 /// terminal output (whose ids are small counters). Only sent to clients that asked for them in `hello`; large
@@ -114,7 +114,7 @@ pub enum ClientMsg {
     },
     /// Is this connection still alive? Answered with `pong` ahead of anything already queued, so the reply waits for
     /// at most the frame being written. A socket can die without either end being told (a laptop sleeping, a phone
-    /// suspending the app); a missing pong is how the client finds out in seconds instead of minutes. Since schema 5.
+    /// suspending the app); a missing pong is how the client finds out in seconds instead of minutes. Since schema 6.
     Ping {
         n: u32,
     },
@@ -334,11 +334,42 @@ pub enum Call {
     /// Hang up a terminal's shell. Result: none.
     #[serde(rename = "terminal.close")]
     TerminalClose { term: TermId },
+    /// Comment on a file (`quote` is the text it is about; none for the whole file), or answer a thread with
+    /// `reply_to` (its first comment's id; the reply goes on the thread's file, whatever `path` says).
+    /// Result: `{ id }`, the new comment's id.
+    #[serde(rename = "comment.add")]
+    CommentAdd {
+        project: ProjectId,
+        path: String,
+        text: String,
+        #[serde(default)]
+        #[ts(optional)]
+        quote: Option<Quote>,
+        #[serde(default)]
+        #[ts(type = "number", optional)]
+        reply_to: Option<Seq>,
+    },
+    /// Mark a thread done (or, with `resolved: false`, not done). Result: none.
+    #[serde(rename = "comment.resolve")]
+    CommentResolve {
+        project: ProjectId,
+        #[ts(type = "number")]
+        id: Seq,
+        resolved: bool,
+    },
+    /// Take a comment back; a thread's first comment takes the thread with it. Result: none.
+    #[serde(rename = "comment.delete")]
+    CommentDelete {
+        project: ProjectId,
+        #[ts(type = "number")]
+        id: Seq,
+    },
 }
 
 impl Call {
     /// Whether an agent (through the MCP server) may make this call. Removing projects and browsing the
-    /// server's filesystem are for the person at the keyboard. An agent edits its board's file directly.
+    /// server's filesystem are for the person at the keyboard. An agent edits its board's file directly. An agent
+    /// may comment and resolve, but not take back what anyone wrote.
     pub fn agent_allowed(&self) -> bool {
         !matches!(
             self,
@@ -348,6 +379,7 @@ impl Call {
                 | Call::BoardUpdate { .. }
                 | Call::TerminalOpen { .. }
                 | Call::TerminalClose { .. }
+                | Call::CommentDelete { .. }
         )
     }
 }
@@ -604,6 +636,8 @@ pub enum ViewName {
     /// Rows: [`LinkRow`], the links from and to one thing, newest first. Scope (required): its item key
     /// (`s/<session>`, `p/<project>/ticket/<id>`, `p/<project>/file/<path>`, `p/<project>/commit/<sha>`).
     Links,
+    /// Rows: [`CommentRow`], every comment on one file, oldest first. Scope (required): `<project>/<path>`.
+    Comments,
 }
 
 impl ViewName {
@@ -618,6 +652,7 @@ impl ViewName {
             ViewName::Docs => "docs",
             ViewName::Terminals => "terminals",
             ViewName::Links => "links",
+            ViewName::Comments => "comments",
         }
     }
 }
@@ -882,6 +917,33 @@ pub struct LinkRow {
     #[ts(type = "number")]
     pub seq: i64,
     /// When, in unix milliseconds.
+    #[ts(type = "number")]
+    pub at: i64,
+}
+
+/// One comment on a file (see `comment.added`). A thread is a first comment and the replies to it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CommentRow {
+    /// `id`, as text: what patches' `remove` lists carry.
+    pub key: String,
+    /// The `comment.added` event's seq.
+    #[ts(type = "number")]
+    pub id: Seq,
+    pub project: ProjectId,
+    pub path: String,
+    /// The thread's first comment; `id` itself for a first comment.
+    #[ts(type = "number")]
+    pub thread: Seq,
+    /// `user`, or `agent:<session id>`.
+    pub actor: String,
+    pub text: String,
+    /// What the thread is about; only on a first comment, and not always there.
+    pub quote: Option<Quote>,
+    /// The thread is done (first comments only).
+    pub resolved: bool,
+    /// Who resolved it, as `actor`.
+    pub resolved_by: Option<String>,
     #[ts(type = "number")]
     pub at: i64,
 }

@@ -41,6 +41,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  position: relative; /* the comment toolbar is placed in it */
   padding: 14px 18px 40px;
 }
 .th-empty {
@@ -311,12 +312,85 @@
   max-width: 760px;
   margin: 0 auto;
   padding: 18px 22px 80px;
+  position: relative; /* the comment toolbar and margin are placed in it */
 }
-.dv-plain {
+/* Room for comments beside the text. */
+.dv-page.cm-wide {
+  max-width: calc(760px + 300px);
+  padding-right: calc(22px + 300px);
+}
+.dv-page.wide {
+  max-width: 1000px;
+}
+.dv-page.wide.cm-wide {
+  max-width: calc(1000px + 300px);
+}
+
+/* Source: line numbers and fold carets sit in the gutter as generated content, so copying takes only the code. */
+.src {
+  --gut: calc(var(--digits) * 1ch + 2.4ch);
   font: 12.5px/1.5 var(--f-mono);
+}
+.src-b {
+  content-visibility: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  margin: 0;
+  padding-left: var(--gut);
+}
+.sl {
+  position: relative;
+  min-height: 1.5em;
+}
+.sl::before {
+  content: attr(data-n);
+  position: absolute;
+  left: calc(-1 * var(--gut));
+  width: calc(var(--digits) * 1ch);
+  text-align: right;
+  color: var(--ink-3);
+  user-select: none;
+}
+.fc,
+.fe {
+  font-weight: normal;
+  color: var(--ink-3);
+  cursor: pointer;
+  user-select: none;
+}
+.fc {
+  position: absolute;
+  left: calc(-1 * var(--gut) + var(--digits) * 1ch + 0.2ch);
+  width: 2ch;
+  text-align: center;
+  opacity: 0;
+}
+.fc::before {
+  content: "▾";
+}
+.shut .fc::before {
+  content: "▸";
+}
+.src:hover .fc,
+.shut .fc {
+  opacity: 1;
+}
+.fc:hover,
+.fe:hover {
+  color: var(--ink);
+}
+.fe {
+  margin-left: 1ch;
+  padding: 0 0.6ch;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+.fe::before {
+  content: "⋯";
+}
+@media (hover: none) {
+  .fc {
+    opacity: 1;
+  }
 }
 .dv-toc {
   flex: 0 0 230px;
@@ -538,7 +612,152 @@
   font-style: italic;
 }
 /* The lines an at://code/…#L20-41 link points at. */
-.dv-range {
+.sl.on {
   background: color-mix(in oklab, var(--gold) 18%, transparent);
   color: inherit;
+}
+
+/* ── comments on a file (ui/Comments.tsx) ─────────────────────────────── */
+/* The quoted text: gold, the colour of things to notice; full strength for the thread being read. */
+::highlight(at-comment) {
+  background-color: color-mix(in oklab, var(--gold) 10%, transparent);
+  text-decoration: underline 1.5px var(--gold);
+  text-underline-offset: 3px;
+}
+::highlight(at-comment-on) {
+  background-color: color-mix(in oklab, var(--gold) 24%, transparent);
+  text-decoration: underline 2px var(--gold);
+  text-underline-offset: 3px;
+}
+.cm-tool {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--card);
+  border: 1px solid var(--ink);
+}
+.cm-margin {
+  position: absolute;
+  top: 0;
+  right: 22px;
+  width: 280px;
+}
+.cm-at {
+  position: absolute;
+  left: 0;
+  right: 0;
+  transition: top 0.12s ease-out;
+}
+.cm-list {
+  margin-top: 40px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cm-card {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  text-align: left;
+  color: var(--ink);
+}
+.cm-card.on {
+  border-color: var(--gold);
+}
+.cm-card .body.md {
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+/* A resolved thread, folded to one line until opened. */
+button.cm-card.cm-done {
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cm-by {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 2px;
+  font-size: 12px;
+}
+.cm-by b,
+.cm-agent {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cm-agent {
+  color: var(--gold);
+  text-decoration: none;
+}
+.cm-agent:hover {
+  text-decoration: underline;
+}
+.cm-x {
+  margin-left: auto;
+  padding: 0 4px;
+  border: 0;
+  color: var(--ink-3);
+}
+.cm-reply {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.cm-q {
+  margin: 0 0 6px;
+  padding-left: 8px;
+  border-left: 2px solid var(--gold);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cm-q.gone {
+  border-left-color: var(--line);
+  text-decoration: line-through var(--hair);
+}
+.cm-note {
+  margin: 0 0 4px;
+  font-size: 12px;
+}
+.cm-acts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+.cm-hint {
+  margin-left: auto;
+  font-size: 11px;
+}
+.cm-new textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 6px;
+  font: 13px/1.4 var(--f-ui);
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+.cm-new textarea:focus {
+  outline: none;
+  border-color: var(--ink);
 }

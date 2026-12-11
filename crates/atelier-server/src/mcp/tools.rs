@@ -91,6 +91,30 @@ pub static TOOLS: &[Tool] = &[
         schema: links_schema,
         run: |app, me, args| Box::pin(async move { links(app, me, parse(args)?).await }),
     },
+    Tool {
+        name: "comments",
+        description: "Comments on files in your project, by the person or by agents: each thread with the text it \
+            quotes, where that text is now in your worktree (an at://code address; `detached` if it is gone) and \
+            its replies. With `path`, one file's threads; without, which files have open ones. Resolved threads are \
+            left out unless `include_resolved`.",
+        schema: comments_schema,
+        run: |app, me, args| Box::pin(async move { comments(app, me, parse(args)?).await }),
+    },
+    Tool {
+        name: "comment",
+        description: "Comment on a file, or reply to a thread. `quote` is the exact text (copied from the file) \
+            the comment is about; leave it out to comment on the whole file. `reply_to` is a thread's id (#n from \
+            `comments`); a reply needs no `path`. The text is Markdown and may hold at:// addresses, which become \
+            links. The person sees comments beside the file.",
+        schema: comment_schema,
+        run: |app, me, args| Box::pin(async move { comment(app, me, parse(args)?).await }),
+    },
+    Tool {
+        name: "resolve",
+        description: "Mark a comment thread done (once you have dealt with it), or not done with `reopen`.",
+        schema: resolve_schema,
+        run: |app, me, args| Box::pin(async move { resolve(app, me, parse(args)?).await }),
+    },
 ];
 
 fn parse<T: for<'de> Deserialize<'de>>(args: Value) -> Result<T, ToolError> {
@@ -264,6 +288,259 @@ fn format_links(address: &Address, rows: &[(bool, atelier_proto::LinkRow, Option
     out.join("\n")
 }
 
+// ─── comments ────────────────────────────────────────────────────────────────
+
+/// Characters of a quote shown in a listing.
+const QUOTE_SHOWN: usize = 300;
+
+fn comments_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "path": { "type": "string", "description": "A file, relative to the project root. Default: list the files that have comments." },
+            "include_resolved": { "type": "boolean", "description": "Default false." },
+        },
+    })
+}
+
+#[derive(Deserialize)]
+struct CommentsArgs {
+    path: Option<String>,
+    #[serde(default)]
+    include_resolved: bool,
+}
+
+async fn own_session(app: &App, me: &SessionId) -> Result<SessionRow, ToolError> {
+    let id = me.clone();
+    Ok(app.store.read(move |c| views::sessions::get(c, id.as_str())).await?.context("your session is gone")?)
+}
+
+/// The file as the agent sees it: in its own worktree.
+async fn worktree_text(own: &SessionRow, path: &str) -> Result<atelier_proto::FileText, ToolError> {
+    Ok(crate::files::read_inside(std::path::Path::new(&own.workspace.path), path).await?)
+}
+
+async fn comments(app: &App, me: &SessionId, args: CommentsArgs) -> Result<String, ToolError> {
+    let own = own_session(app, me).await?;
+    let project = own.project.0.clone();
+    let Some(path) =
+        args.path.as_deref().map(|p| p.trim().trim_start_matches("./").to_owned()).filter(|p| !p.is_empty())
+    else {
+        let files = app.store.read(move |c| views::comments::files(c, &project)).await?;
+        let files: Vec<_> = files.into_iter().filter(|f| f.1 > 0 || args.include_resolved).collect();
+        if files.is_empty() {
+            return Ok("No open comments in this project.".into());
+        }
+        let mut out = vec!["Files with comments (open, resolved); read one with `path`:".to_owned()];
+        out.extend(files.iter().map(|(p, open, done)| {
+            format!(
+                "{} · {open} open{}",
+                Address::File { path: p.clone(), at: None },
+                if *done > 0 { format!(", {done} resolved") } else { String::new() }
+            )
+        }));
+        return Ok(out.join("\n"));
+    };
+    let key = format!("{project}/{path}");
+    let (rows, titles) = app
+        .store
+        .read(move |c| {
+            let rows = views::comments::list(c, &key)?;
+            let mut titles = std::collections::HashMap::new();
+            for r in &rows {
+                if let Some(s) = r.actor.strip_prefix("agent:")
+                    && !titles.contains_key(s)
+                    && let Some(row) = views::sessions::get(c, s)?
+                {
+                    titles.insert(s.to_owned(), row.title);
+                }
+            }
+            Ok((rows, titles))
+        })
+        .await?;
+    let text = worktree_text(&own, &path).await.ok().map(|f| f.text);
+    Ok(format_comments(&path, &rows, text.as_deref(), me, &titles, args.include_resolved, now_ms()))
+}
+
+fn format_comments(
+    path: &str,
+    rows: &[atelier_proto::CommentRow],
+    text: Option<&str>,
+    me: &SessionId,
+    titles: &std::collections::HashMap<String, String>,
+    include_resolved: bool,
+    now: i64,
+) -> String {
+    use atelier_core::address::FileAt;
+    let who = |actor: &str| match actor.strip_prefix("agent:") {
+        Some(id) if id == me.as_str() => "you".to_owned(),
+        Some(id) => match titles.get(id) {
+            Some(t) => format!("session {id} (\"{}\")", t.split_whitespace().collect::<Vec<_>>().join(" ")),
+            None => format!("session {id}"),
+        },
+        None if actor == "user" => "the person".to_owned(),
+        None => actor.to_owned(),
+    };
+    let roots: Vec<_> = rows.iter().filter(|r| r.id == r.thread).collect();
+    let resolved = roots.iter().filter(|r| r.resolved).count();
+    let shown: Vec<_> = roots.into_iter().filter(|r| include_resolved || !r.resolved).collect();
+    let mut out = vec![format!(
+        "Comments on {path}: {} open, {resolved} resolved{}.",
+        shown.len() - if include_resolved { resolved } else { 0 },
+        if include_resolved || resolved == 0 { "" } else { " (not shown)" }
+    )];
+    if text.is_none() {
+        out.push(format!("({path} can't be read in your worktree, so where the quotes are now is unknown.)"));
+    }
+    for r in shown {
+        let place = match (&r.quote, text) {
+            (None, _) => "whole file".to_owned(),
+            (Some(_), None) => String::new(),
+            (Some(q), Some(t)) => match atelier_core::quote::find(t, q) {
+                Some(f) => {
+                    let (a, b) = atelier_core::quote::lines(t, f);
+                    let at = Address::File { path: path.to_owned(), at: Some(FileAt::Lines(a, b)) };
+                    if f.exact { at.to_string() } else { format!("{at} (the quoted text has been edited)") }
+                }
+                None => "detached: the quoted text is no longer in the file".to_owned(),
+            },
+        };
+        let state = if r.resolved { " · resolved" } else { "" };
+        out.push(String::new());
+        out.push(format!(
+            "#{} · {} · {}{}{state}",
+            r.id,
+            who(&r.actor),
+            ago(now, r.at),
+            if place.is_empty() { String::new() } else { format!(" · {place}") }
+        ));
+        if let Some(q) = &r.quote {
+            let mut quoted: String = q.exact.chars().take(QUOTE_SHOWN).collect();
+            if q.exact.chars().count() > QUOTE_SHOWN {
+                quoted.push('…');
+            }
+            out.extend(quoted.lines().map(|l| format!("> {l}")));
+        }
+        out.push(r.text.clone());
+        for reply in rows.iter().filter(|x| x.thread == r.id && x.id != r.id) {
+            out.push(format!(
+                "  ↳ #{} · {} · {}: {}",
+                reply.id,
+                who(&reply.actor),
+                ago(now, reply.at),
+                reply.text.replace('\n', "\n    ")
+            ));
+        }
+    }
+    out.join("\n")
+}
+
+fn comment_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "path": { "type": "string", "description": "The file, relative to the project root. Not needed for a reply." },
+            "quote": { "type": "string", "description": "Exact text from the file that the comment is about. Omit to comment on the whole file." },
+            "text": { "type": "string", "description": "The comment (Markdown)." },
+            "reply_to": { "type": "integer", "description": "A thread's id (#n from `comments`) to reply to." },
+        },
+        "required": ["text"],
+    })
+}
+
+#[derive(Deserialize)]
+struct CommentArgs {
+    path: Option<String>,
+    quote: Option<String>,
+    text: String,
+    reply_to: Option<Seq>,
+}
+
+async fn comment(app: &App, me: &SessionId, args: CommentArgs) -> Result<String, ToolError> {
+    use atelier_core::address::FileAt;
+    let own = own_session(app, me).await?;
+    let path = args.path.as_deref().map(|p| p.trim().trim_start_matches("./").to_owned()).unwrap_or_default();
+    if args.reply_to.is_none() && path.is_empty() {
+        return Err(ToolError::Params("a comment needs a `path` (or `reply_to`, to answer a thread)".into()));
+    }
+    let mut place = String::new();
+    let quote = match (args.reply_to, args.quote.as_deref().filter(|q| !q.trim().is_empty())) {
+        (Some(_), _) | (None, None) => None,
+        (None, Some(q)) => {
+            let file = worktree_text(&own, &path).await?;
+            let wanted = atelier_core::domain::Quote {
+                exact: q.to_owned(),
+                prefix: String::new(),
+                suffix: String::new(),
+                hash: String::new(),
+            };
+            let Some(f) = atelier_core::quote::find(&file.text, &wanted).filter(|f| f.exact) else {
+                return Err(ToolError::Failed(format!(
+                    "`quote` isn't in {path} in your worktree; copy the text exactly from the file"
+                )));
+            };
+            let (a, b) = atelier_core::quote::lines(&file.text, f);
+            place = format!(" at {}", Address::File { path: path.clone(), at: Some(FileAt::Lines(a, b)) });
+            Some(atelier_core::quote::quote_at(&file.text, f.start, f.end, &file.hash))
+        }
+    };
+    let call = atelier_proto::Call::CommentAdd {
+        project: own.project.clone(),
+        path: path.clone(),
+        text: args.text,
+        quote,
+        reply_to: args.reply_to,
+    };
+    let cause = latest_call(app, &own).await?;
+    let r = crate::rpc::handle(app, atelier_core::Actor::Agent(me.clone()), cause, call).await?;
+    let id = r["id"].as_i64().unwrap_or_default();
+    Ok(match args.reply_to {
+        Some(t) => format!("replied to #{t} as #{id}"),
+        None => format!("comment #{id} on {path}{place}"),
+    })
+}
+
+fn resolve_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "id": { "type": "integer", "description": "The thread's id (#n from `comments`)." },
+            "reopen": { "type": "boolean", "description": "Mark it not done instead. Default false." },
+        },
+        "required": ["id"],
+    })
+}
+
+#[derive(Deserialize)]
+struct ResolveArgs {
+    id: Seq,
+    #[serde(default)]
+    reopen: bool,
+}
+
+async fn resolve(app: &App, me: &SessionId, args: ResolveArgs) -> Result<String, ToolError> {
+    let own = own_session(app, me).await?;
+    let call =
+        atelier_proto::Call::CommentResolve { project: own.project.clone(), id: args.id, resolved: !args.reopen };
+    let cause = latest_call(app, &own).await?;
+    crate::rpc::handle(app, atelier_core::Actor::Agent(me.clone()), cause, call).await?;
+    Ok(format!("#{} {}", args.id, if args.reopen { "reopened" } else { "resolved" }))
+}
+
+/// The call that made this one: the latest thing the agent said (it is blocked on us).
+async fn latest_call(app: &App, own: &SessionRow) -> anyhow::Result<Option<Seq>> {
+    let stream = own.stream.clone();
+    app.store
+        .read(move |c| {
+            Ok(c.query_row(
+                "SELECT MAX(seq) FROM events WHERE stream = ?1 AND kind = 'cc.assistant'",
+                [&stream],
+                |r| r.get::<_, Option<Seq>>(0),
+            )?)
+        })
+        .await
+}
+
 // ─── send ────────────────────────────────────────────────────────────────────
 
 fn send_schema() -> Value {
@@ -294,17 +571,8 @@ async fn send(app: &App, me: &SessionId, args: SendArgs) -> Result<String, ToolE
         return Err(ToolError::Failed(format!("session {} is archived and can't receive messages", target.id)));
     }
     // The call that made this one is the latest thing the sender said: the agent is blocked on us.
-    let stream = rows.iter().find(|r| &r.id == me).map(|r| r.stream.clone()).context("your session is gone")?;
-    let cause = app
-        .store
-        .read(move |c| {
-            Ok(c.query_row(
-                "SELECT MAX(seq) FROM events WHERE stream = ?1 AND kind = 'cc.assistant'",
-                [&stream],
-                |r| r.get::<_, Option<Seq>>(0),
-            )?)
-        })
-        .await?;
+    let own = rows.iter().find(|r| &r.id == me).context("your session is gone")?;
+    let cause = latest_call(app, own).await?;
     let busy = matches!(target.status, Running | Waiting);
     let call = atelier_proto::Call::SessionSend {
         session: target.id.clone(),

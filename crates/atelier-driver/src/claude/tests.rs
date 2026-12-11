@@ -220,7 +220,9 @@ fn mcp_config_carries_url_token_and_allowed_tools() {
     assert_eq!(server["headers"]["Authorization"], "Bearer tok");
     assert_eq!(
         after(&args, "--allowedTools"),
-        Some("mcp__atelier__sessions,mcp__atelier__read,mcp__atelier__send,mcp__atelier__links")
+        Some(
+            "mcp__atelier__sessions,mcp__atelier__read,mcp__atelier__send,mcp__atelier__links,mcp__atelier__comments,mcp__atelier__comment,mcp__atelier__resolve"
+        )
     );
     assert_eq!(after(&args, "--append-system-prompt"), Some("You are s1."));
 }

@@ -56,7 +56,7 @@ async function connected(schema: number) {
 
 describe("liveness", () => {
   it("drops a connection whose pong doesn't come, and reconnects", async () => {
-    const { conn, ws } = await connected(5);
+    const { conn, ws } = await connected(6);
     vi.advanceTimersByTime(15_000);
     expect(ws.pings()).toHaveLength(1);
     vi.advanceTimersByTime(14_999);
@@ -69,7 +69,7 @@ describe("liveness", () => {
   });
 
   it("keeps a connection that answers", async () => {
-    const { conn, ws } = await connected(5);
+    const { conn, ws } = await connected(6);
     for (let i = 1; i <= 4; i++) {
       vi.advanceTimersByTime(15_000);
       ws.serve({ t: "pong", n: ws.pings().at(-1)!.n });
@@ -81,7 +81,7 @@ describe("liveness", () => {
   });
 
   it("checks at once on coming back, with a shorter wait", async () => {
-    const { conn, ws } = await connected(5);
+    const { conn, ws } = await connected(6);
     listeners.get("visibilitychange")!();
     expect(ws.pings()).toHaveLength(1);
     vi.advanceTimersByTime(5_000);
@@ -89,7 +89,8 @@ describe("liveness", () => {
   });
 
   it("doesn't ping servers that can't answer", async () => {
-    const { conn, ws } = await connected(4);
+    // Schema 5 is comments, not pongs.
+    const { conn, ws } = await connected(5);
     listeners.get("visibilitychange")!();
     vi.advanceTimersByTime(60_000);
     expect(ws.pings()).toHaveLength(0);

@@ -8,14 +8,17 @@ import {
 } from "solid-js";
 import type { DocRow } from "../gen/DocRow";
 import type { FileText } from "../gen/FileText";
+import { commentAnchor } from "../lib/comments";
 import { createDoc } from "../lib/doc";
 import type { DocHandle } from "../lib/docwrite";
-import { isLive, isMarkdown, lineSpan, resolveLink } from "../lib/docpath";
+import { isLive, isMarkdown, resolveLink } from "../lib/docpath";
 import { back, go, href, parentDir } from "../lib/router";
+import { Comments } from "./Comments";
 import { useApp } from "./context";
 import { fileItem, LinksList } from "./Links";
 import { Doc, type DocApi } from "./doc/Doc";
 import type { Heading } from "./mdrender";
+import { Source } from "./Source";
 
 /** Where the reader was in each document this visit, so Back finds them there (by section: heights are estimates). */
 const seen = new Map<string, { h?: string; off: number; top: number }>();
@@ -80,6 +83,16 @@ export function DocView(props: {
     row,
     changed: () => Promise.reject(new Error("A snapshot can't be written")),
   };
+
+  // Comments: on the element holding the shown text, once it's painted; in a margin when the pane is wide enough.
+  const [content, setContent] = createSignal<HTMLElement>();
+  const [painted, setPainted] = createSignal(0);
+  const paint = () => setPainted((n) => n + 1);
+  const [page, setPage] = createSignal<HTMLElement>();
+  const [wide, setWide] = createSignal(false);
+  const [withMargin, setWithMargin] = createSignal(false);
+  const fits = new ResizeObserver(([e]) => setWide((e?.contentRect.width ?? 0) >= 1100));
+  onCleanup(() => fits.disconnect());
 
   const [outline, setOutline] = createSignal<Heading[]>([]);
   const [cur, setCur] = createSignal(0);
@@ -216,8 +229,15 @@ export function DocView(props: {
         </Show>
       </div>
       <div class="dv-cols">
-        <div class="dv-scroll" ref={scrollEl} onScroll={onScroll}>
-          <div class="dv-page">
+        <div
+          class="dv-scroll"
+          ref={(el) => {
+            scrollEl = el;
+            fits.observe(el);
+          }}
+          onScroll={onScroll}
+        >
+          <div class="dv-page" classList={{ wide: !md(), "cm-wide": withMargin() }} ref={setPage}>
             <Show when={err()}>
               <p class="err" role="alert">
                 {err()}
@@ -235,7 +255,16 @@ export function DocView(props: {
             >
               <Show
                 when={md()}
-                fallback={<Source text={row()!.text} lines={props.lines} />}
+                fallback={
+                  <Source
+                    project={props.project}
+                    path={props.path}
+                    text={row()!.text}
+                    lines={props.lines}
+                    onEl={setContent}
+                    onPaint={paint}
+                  />
+                }
               >
                 <Doc
                   row={row()!}
@@ -243,6 +272,11 @@ export function DocView(props: {
                   handle={handle}
                   readOnly={!live()}
                   onApi={(a) => (api = a)}
+                  onPaint={() => {
+                    // Asked here, not in onApi: the element exists only once Doc has rendered.
+                    setContent(api?.el());
+                    paint();
+                  }}
                   onOutline={setOutline}
                   onDoc={openDoc}
                   onTicket={(ticket) =>
@@ -250,6 +284,22 @@ export function DocView(props: {
                   }
                 />
               </Show>
+            </Show>
+            <Show when={row()}>
+              {(r) => (
+                <Comments
+                  project={props.project}
+                  path={props.path}
+                  text={r().text}
+                  hash={r().hash}
+                  content={content}
+                  page={page}
+                  painted={painted()}
+                  wide={wide()}
+                  focus={commentAnchor(props.anchor)}
+                  onMargin={setWithMargin}
+                />
+              )}
             </Show>
             <Show when={!props.session}>
               <LinksList
@@ -266,35 +316,6 @@ export function DocView(props: {
         </Show>
       </div>
     </section>
-  );
-}
-
-/** A file's text, with a range of lines marked and scrolled to. Three text nodes, however big the file. */
-function Source(props: { text: string; lines?: [number, number] }) {
-  const parts = createMemo(() => {
-    const t = props.text;
-    const l = props.lines;
-    if (!l) return null;
-    const [start, end] = lineSpan(t, l[0], l[1]);
-    return [t.slice(0, start), t.slice(start, end), t.slice(end)] as const;
-  });
-  let mark: HTMLElement | undefined;
-  createEffect(() => {
-    if (parts())
-      queueMicrotask(() => mark?.scrollIntoView({ block: "center" }));
-  });
-  return (
-    <Show when={parts()} fallback={<pre class="dv-plain">{props.text}</pre>}>
-      {(p) => (
-        <pre class="dv-plain">
-          {p()[0]}
-          <mark class="dv-range" ref={mark}>
-            {p()[1]}
-          </mark>
-          {p()[2]}
-        </pre>
-      )}
-    </Show>
   );
 }
 

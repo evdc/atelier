@@ -169,7 +169,7 @@ fn is_name(s: &str) -> bool {
 }
 
 /// Relative to the project root, with no way out of it.
-fn is_path(p: &str) -> bool {
+pub fn is_path(p: &str) -> bool {
     !p.is_empty()
         && p.len() <= 1024
         && !p.starts_with('/')

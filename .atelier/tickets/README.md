@@ -56,3 +56,4 @@ Written to be picked up cold by an agent: read the ticket, then the files it nam
 | AT-047 | Comments on documents, and sending them to a session as a review | M7 | L | AT-042, AT-044 |
 | AT-048 | Sync a remote session to this computer | M2 | M | AT-012 |
 | AT-049 | Links: `at://` addresses, the link index, backlinks | M4 | L | AT-035, AT-045 |
+| AT-050 | Slow loads: liveness, NODELAY, priority, bytes (diagnosis) | M2 | L | |

@@ -11,12 +11,18 @@
 //! Terminal output has its own small queue beside the outbox, which the writer drains only when the outbox is
 //! empty: a pump waits for room there (and for the client's acks) instead of overflowing anything, and a flood of
 //! output never delays events.
+//!
+//! Liveness: a socket can die without either end being told (a laptop sleeps, a phone suspends the app, a route
+//! goes away). Clients ping (`ClientMsg::Ping`) and get their pong on a lane of its own, ahead of anything queued.
+//! The server sends WebSocket pings, which browsers answer even from a background tab, and lets go of a client it
+//! hasn't heard from in [`SILENT_LIMIT`], instead of writing into a dead socket until TCP gives up (~15 minutes).
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::Write;
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use anyhow::Result;
 use atelier_core::Seq;
@@ -26,6 +32,7 @@ use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
 use futures::{SinkExt, StreamExt};
 use tokio::sync::{Notify, broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
+use tokio::time::{Instant, MissedTickBehavior};
 
 use crate::terminal::Term;
 use crate::{App, rpc, views};
@@ -39,6 +46,12 @@ const TERM_WINDOW: u64 = 512 * 1024;
 const TERM_FRAME: usize = 64 * 1024;
 /// Smaller messages (nearly every live one) aren't worth a compressor's time or the client's async inflate.
 const DEFLATE_MIN: usize = 16 * 1024;
+/// Pongs waiting to go out. A client has one ping outstanding at a time; more than this is a client misbehaving.
+const URGENT_QUEUE: usize = 4;
+/// How often the server pings each client.
+const PING_EVERY: Duration = Duration::from_secs(20);
+/// A client silent this long (not even a pong to our pings) is gone.
+const SILENT_LIMIT: Duration = Duration::from_secs(60);
 
 #[derive(Clone)]
 struct Outbox {
@@ -68,14 +81,18 @@ pub async fn connection(app: App, socket: WebSocket, peer: Option<IpAddr>) {
     let (tx, mut rx) = mpsc::channel::<Utf8Bytes>(OUTBOX);
     let out = Outbox { tx, overflow: Arc::new(Notify::new()) };
     let (term_tx, mut term_rx) = mpsc::channel::<Message>(TERM_QUEUE);
+    let (urgent_tx, mut urgent_rx) = mpsc::channel::<Utf8Bytes>(URGENT_QUEUE);
     // Set once by the hello, before anything that could be large is queued.
     let deflate = Arc::new(AtomicBool::new(false));
 
     let wants_deflate = deflate.clone();
     let writer = tokio::spawn(async move {
+        let mut keepalive = tokio::time::interval_at(Instant::now() + PING_EVERY, PING_EVERY);
+        keepalive.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             let msg = tokio::select! {
                 biased;
+                Some(pong) = urgent_rx.recv() => Message::Text(pong),
                 t = rx.recv() => match t {
                     Some(text) if text.len() >= DEFLATE_MIN && wants_deflate.load(Ordering::Relaxed) => {
                         match tokio::task::spawn_blocking(move || deflated(&text)).await {
@@ -87,6 +104,7 @@ pub async fn connection(app: App, socket: WebSocket, peer: Option<IpAddr>) {
                     None => break,
                 },
                 Some(m) = term_rx.recv() => m,
+                _ = keepalive.tick() => Message::Ping(Default::default()),
             };
             if sink.send(msg).await.is_err() {
                 break;
@@ -96,6 +114,7 @@ pub async fn connection(app: App, socket: WebSocket, peer: Option<IpAddr>) {
     });
 
     // The first frame must be a valid hello.
+    let name: String;
     match incoming.next().await {
         Some(Ok(Message::Text(t))) => match serde_json::from_str::<ClientMsg>(&t) {
             Ok(ClientMsg::Hello { protocol, client, token, deflate: wants }) => {
@@ -121,6 +140,7 @@ pub async fn connection(app: App, socket: WebSocket, peer: Option<IpAddr>) {
                     return finish(out, writer).await;
                 }
                 tracing::info!("client connected: {client}");
+                name = client;
                 deflate.store(wants == Some(true), Ordering::Relaxed);
                 out.send(&ServerMsg::Welcome {
                     protocol: PROTOCOL,
@@ -143,20 +163,32 @@ pub async fn connection(app: App, socket: WebSocket, peer: Option<IpAddr>) {
     let mut terms: HashMap<TermId, (JoinHandle<()>, watch::Sender<u64>)> = HashMap::new();
     let overflow = out.overflow.clone();
     let mut stopping = app.stopping.subscribe();
+    let connected = Instant::now();
+    let mut heard = Instant::now();
+    let mut check = tokio::time::interval(SILENT_LIMIT / 4);
+    check.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
-    loop {
+    let why: String = loop {
         let frame = tokio::select! {
             f = incoming.next() => f,
             _ = overflow.notified() => {
                 tracing::warn!("client too slow; closing so it can resume");
-                break;
+                break "too slow".into();
             }
-            _ = stopping.wait_for(|s| *s) => break,
+            _ = check.tick() => {
+                if heard.elapsed() > SILENT_LIMIT {
+                    break format!("silent for {}s", heard.elapsed().as_secs());
+                }
+                continue;
+            }
+            _ = stopping.wait_for(|s| *s) => break "server stopping".into(),
         };
+        heard = Instant::now();
         let text = match frame {
             Some(Ok(Message::Text(t))) => t,
-            Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
-            Some(Ok(_)) => continue, // ping/pong handled by axum; binary unused
+            Some(Ok(Message::Close(_))) | None => break "closed by client".into(),
+            Some(Err(e)) => break format!("socket error: {e}"),
+            Some(Ok(_)) => continue, // pongs (counted above); pings are answered by axum; binary unused
         };
         let msg = match serde_json::from_str::<ClientMsg>(&text) {
             Ok(m) => m,
@@ -176,6 +208,10 @@ pub async fn connection(app: App, socket: WebSocket, peer: Option<IpAddr>) {
         };
         match msg {
             ClientMsg::Hello { .. } => {}
+            ClientMsg::Ping { n } => {
+                let pong = serde_json::to_string(&ServerMsg::Pong { n }).expect("server messages serialize");
+                let _ = urgent_tx.try_send(pong.into());
+            }
             ClientMsg::Sub { id, filter, from } => {
                 let task = tokio::spawn(run_sub(app.clone(), out.clone(), id, filter, from));
                 if let Some(old) = subs.insert(id, task) {
@@ -242,7 +278,8 @@ pub async fn connection(app: App, socket: WebSocket, peer: Option<IpAddr>) {
                 });
             }
         }
-    }
+    };
+    tracing::info!("client disconnected after {}s ({why}): {name}", connected.elapsed().as_secs());
 
     for t in subs.into_values().chain(watches.into_values()).chain(terms.into_values().map(|(t, _)| t)) {
         t.abort();

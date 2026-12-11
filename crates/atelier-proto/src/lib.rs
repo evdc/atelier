@@ -30,7 +30,7 @@ pub const PROTOCOL: u32 = 1;
 /// Bump whenever a view row, call or result gains something a client relies on. Old and new still talk (it isn't
 /// [`PROTOCOL`]): a client newer than its server fills the missing row fields with defaults and says the server
 /// needs updating. `web/src/lib/conn.ts` holds the client's copy; a test keeps them equal.
-pub const SCHEMA: u32 = 4;
+pub const SCHEMA: u32 = 5;
 
 /// Binary frames starting with this big-endian u32 hold one server message as zlib-deflated JSON, instead of
 /// terminal output (whose ids are small counters). Only sent to clients that asked for them in `hello`; large
@@ -111,6 +111,12 @@ pub enum ClientMsg {
         term: TermId,
         #[ts(type = "number")]
         bytes: u64,
+    },
+    /// Is this connection still alive? Answered with `pong` ahead of anything already queued, so the reply waits for
+    /// at most the frame being written. A socket can die without either end being told (a laptop sleeping, a phone
+    /// suspending the app); a missing pong is how the client finds out in seconds instead of minutes. Since schema 5.
+    Ping {
+        n: u32,
     },
 }
 
@@ -520,6 +526,10 @@ pub enum ServerMsg {
     /// The sub has delivered all history; what follows is live.
     Live {
         sub: SubId,
+    },
+    /// Answers `ping`.
+    Pong {
+        n: u32,
     },
     /// An ephemeral event (not persisted, never replayed).
     Eph {

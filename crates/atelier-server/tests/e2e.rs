@@ -2142,3 +2142,26 @@ async fn large_messages_arrive_deflated_only_for_clients_that_ask() {
     assert!(events["events"].as_array().unwrap().iter().any(|e| e["body"]["text"] == prompt));
     app.supervisor.shutdown().await;
 }
+
+#[tokio::test]
+async fn pings_are_answered_with_pongs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    let (app, addr) = boot(tmp.path(), Duration::from_secs(600)).await;
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]);
+    let mut c = Client::connect(addr, "secret").await;
+    let (_, _, stream) = session_in_project(&mut c, &repo, "hello").await;
+
+    // A ping sent right behind a sub's history is answered, with its number, and the history still arrives whole.
+    let from = c.seen.len();
+    c.send(json!({"t": "sub", "id": 7, "filter": {"stream": stream}, "from": 1})).await;
+    c.send(json!({"t": "ping", "n": 41})).await;
+    c.until_after(from, |m| m["t"] == "pong" && m["n"] == 41).await;
+    c.until_after(from, |m| m["t"] == "live" && m["sub"] == 7).await;
+    assert!(c.event_kinds().contains(&"user.message".to_owned()));
+    c.send(json!({"t": "ping", "n": 42})).await;
+    c.until(|m| m["t"] == "pong" && m["n"] == 42).await;
+    app.supervisor.shutdown().await;
+}

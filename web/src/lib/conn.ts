@@ -15,11 +15,23 @@ import { savedServer } from "./server";
 
 export const PROTOCOL = 1;
 /** atelier_proto::SCHEMA, which says when it is bumped (conn.test.ts keeps the two equal). */
-export const SCHEMA = 4;
+export const SCHEMA = 5;
+/** First schema whose servers answer `ping`. Against older ones there is no heartbeat (they'd never answer it). */
+const PONG_SCHEMA = 5;
 
 /** atelier_proto::DEFLATED: a binary frame with this prefix is one deflated JSON message, not terminal output. */
 export const DEFLATED = 0xffffffff;
 const canInflate = typeof DecompressionStream !== "undefined";
+
+/** How often an open connection is checked while the page is visible. */
+const HEARTBEAT_MS = 15_000;
+/** How long a pong may take. The server sends it ahead of its queue, but behind the frame it is writing, which can
+ *  be a large history page on a slow link: generous, or a slow download looks dead and restarts forever. */
+const PONG_TIMEOUT_MS = 15_000;
+/** After coming back (page shown, network back), a dead socket is the likely case and nothing big is in flight. */
+const RESUME_PONG_TIMEOUT_MS = 5_000;
+/** From opening the socket to `welcome`. */
+const CONNECT_TIMEOUT_MS = 10_000;
 
 export type ConnState = "connecting" | "open" | "offline" | "rejected";
 
@@ -92,6 +104,12 @@ export class Conn {
   private watches = new Map<number, Watch>();
   private calls = new Map<number, Pending>();
   private terms = new Map<number, Term>();
+  /** The server answers pings. */
+  private canPing = false;
+  private pings = 0;
+  /** The ping awaiting its pong, and when to give up on it. */
+  private awaiting: { n: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  private heartbeat: ReturnType<typeof setInterval> | undefined;
 
   constructor(private cfg: ServerConfig) {
     const [state, setState] = createSignal<ConnState>("connecting");
@@ -104,10 +122,16 @@ export class Conn {
     this.outdated = outdated;
     this.setOutdated = setOutdated;
     this.open();
-    // Mobile webviews suspend sockets in the background; reconnect promptly on return.
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && this.state() === "offline") this.reconnectNow();
-    });
+    // A socket can die while the page is hidden or the machine sleeps without either end being told: it still
+    // says "open", and whatever is sent on it vanishes. On the way back, don't trust it; ask.
+    const resume = () => {
+      if (document.visibilityState !== "visible") return;
+      if (this.state() === "offline") this.reconnectNow();
+      else if (this.state() === "open") this.probe(RESUME_PONG_TIMEOUT_MS);
+    };
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("pageshow", resume);
+    window.addEventListener("online", resume);
   }
 
   /** Raw events of a stream (or prefix) from `from`, then live. */
@@ -182,6 +206,10 @@ export class Conn {
     const ws = new WebSocket(this.cfg.url);
     ws.binaryType = "arraybuffer";
     this.ws = ws;
+    // A connect can hang (a route that went away, a tunnel still waking) far longer than a retry takes.
+    this.timer = setTimeout(() => {
+      if (this.ws === ws && this.state() === "connecting") this.lost(ws);
+    }, CONNECT_TIMEOUT_MS);
     ws.onopen = () => {
       const hello: ClientMsg = { t: "hello", protocol: PROTOCOL, client: navigator.userAgent, token: this.cfg.token || undefined, deflate: canInflate || undefined };
       ws.send(JSON.stringify(hello));
@@ -195,17 +223,53 @@ export class Conn {
       },
       () => ws.close(),
     );
-    ws.onclose = () => {
-      if (this.ws !== ws) return;
-      this.ws = null;
-      for (const p of this.calls.values()) p.reject(new Error("Connection lost"));
-      this.calls.clear();
-      if (this.state() === "rejected") return;
-      this.setState("offline");
-      // 250ms, 500ms, … capped at 5s, with jitter so devices don't stampede.
-      const delay = Math.min(5000, 250 * 2 ** this.retry++) * (0.75 + Math.random() * 0.5);
-      this.timer = setTimeout(() => this.open(), delay);
-    };
+    ws.onclose = () => this.lost(ws);
+  }
+
+  /** `ws` is finished with, whether it closed or we gave up on it. Its late events are ignored (`this.ws !== ws`):
+   *  a socket given up on may not report its close for minutes. */
+  private lost(ws: WebSocket) {
+    if (this.ws !== ws) return;
+    this.ws = null;
+    ws.close();
+    this.stopHeartbeat();
+    clearTimeout(this.timer);
+    for (const p of this.calls.values()) p.reject(new Error("Connection lost"));
+    this.calls.clear();
+    if (this.state() === "rejected") return;
+    this.setState("offline");
+    // 250ms, 500ms, … capped at 5s, with jitter so devices don't stampede.
+    const delay = Math.min(5000, 250 * 2 ** this.retry++) * (0.75 + Math.random() * 0.5);
+    this.timer = setTimeout(() => this.open(), delay);
+  }
+
+  /** Ask the server whether this connection still works; drop it if no pong comes within `timeout`. */
+  private probe(timeout: number) {
+    const ws = this.ws;
+    if (!ws || !this.canPing) return;
+    // One ping at a time; a probe on return may only shorten the wait of one already out.
+    if (this.awaiting) {
+      if (timeout >= PONG_TIMEOUT_MS) return;
+      clearTimeout(this.awaiting.timer);
+    }
+    const n = this.awaiting?.n ?? ++this.pings;
+    if (!this.awaiting) this.send({ t: "ping", n });
+    this.awaiting = { n, timer: setTimeout(() => this.lost(ws), timeout) };
+  }
+
+  private startHeartbeat() {
+    this.stopHeartbeat();
+    if (!this.canPing) return;
+    // Hidden pages skip it: timers are throttled there anyway, and the server's own pings reap dead peers.
+    this.heartbeat = setInterval(() => {
+      if (document.visibilityState === "visible") this.probe(PONG_TIMEOUT_MS);
+    }, HEARTBEAT_MS);
+  }
+
+  private stopHeartbeat() {
+    clearInterval(this.heartbeat);
+    if (this.awaiting) clearTimeout(this.awaiting.timer);
+    this.awaiting = null;
   }
 
   private reconnectNow() {
@@ -217,10 +281,13 @@ export class Conn {
     switch (m.t) {
       case "welcome":
         this.retry = 0;
+        clearTimeout(this.timer);
         this.setError(null);
         // Servers from before `schema` existed are schema 1.
         this.setOutdated((m.schema ?? 1) < SCHEMA);
+        this.canPing = (m.schema ?? 1) >= PONG_SCHEMA;
         this.setState("open");
+        this.startHeartbeat();
         for (const [id, s] of this.subs) this.send({ t: "sub", id, filter: s.filter, from: s.next });
         for (const [id, w] of this.watches) this.send({ t: "watch", id, view: w.view, scope: w.scope });
         for (const [id, t] of this.terms) this.sendAttach(id, t);
@@ -235,6 +302,12 @@ export class Conn {
       }
       case "live":
         this.subs.get(m.sub)?.h.live?.();
+        break;
+      case "pong":
+        if (this.awaiting?.n === m.n) {
+          clearTimeout(this.awaiting.timer);
+          this.awaiting = null;
+        }
         break;
       case "eph":
         this.subs.get(m.sub)?.h.eph?.(m.kind, m.body, m.stream);

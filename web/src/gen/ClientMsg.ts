@@ -19,4 +19,4 @@ from: number, } | { "t": "unsub", id: number, } | { "t": "watch", id: number, vi
 /**
  * Narrow to one partition (e.g. a project id for `sessions`).
  */
-scope?: string, } | { "t": "unwatch", id: number, } | { "t": "rpc", id: number, call: Call, } | { "t": "term_attach", term: number, cols: number, rows: number, } | { "t": "term_detach", term: number, } | { "t": "term_input", term: number, data: string, } | { "t": "term_resize", term: number, cols: number, rows: number, } | { "t": "term_ack", term: number, bytes: number, };
+scope?: string, } | { "t": "unwatch", id: number, } | { "t": "rpc", id: number, call: Call, } | { "t": "term_attach", term: number, cols: number, rows: number, } | { "t": "term_detach", term: number, } | { "t": "term_input", term: number, data: string, } | { "t": "term_resize", term: number, cols: number, rows: number, } | { "t": "term_ack", term: number, bytes: number, } | { "t": "ping", n: number, };

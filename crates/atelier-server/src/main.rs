@@ -4,6 +4,8 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use atelier_server::tailnet::Tailscale;
 use atelier_server::{App, Config};
+use axum::serve::{ListenerExt, TapIo};
+use tokio::net::{TcpListener, TcpStream};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -33,7 +35,7 @@ async fn main() -> Result<()> {
     let supervisor = app.supervisor.clone();
     let terminals = app.terminals.clone();
     let stopping = app.stopping.clone();
-    axum::serve(listener, app.router())
+    axum::serve(nodelay(listener), app.router())
         .with_graceful_shutdown(async move {
             shutdown_signal().await;
             // Open WebSockets would otherwise hold graceful shutdown forever.
@@ -68,7 +70,7 @@ async fn serve_tailnet(app: App, port: u16) {
         tracing::info!("listening on {addr} (tailnet)");
     }
     let service = app.tailnet_router().into_make_service_with_connect_info::<SocketAddr>();
-    let result = axum::serve(listener, service)
+    let result = axum::serve(nodelay(listener), service)
         .with_graceful_shutdown(async move {
             let _ = stopping.wait_for(|s| *s).await;
         })
@@ -76,6 +78,17 @@ async fn serve_tailnet(app: App, port: u16) {
     if let Err(e) = result {
         tracing::error!("tailnet listener failed: {e:#}");
     }
+}
+
+/// Frames go out as they're written. With Nagle on, a small frame written while an earlier one is unacked waits for
+/// that ack: a round trip (plus the peer's delayed ack) for welcome → snapshot, RPC replies, patches and token deltas
+/// to a client across an ocean. The writer already sends whole messages, so there is nothing for Nagle to coalesce.
+fn nodelay(listener: TcpListener) -> TapIo<TcpListener, fn(&mut TcpStream)> {
+    listener.tap_io(|tcp| {
+        if let Err(e) = tcp.set_nodelay(true) {
+            tracing::warn!("couldn't set TCP_NODELAY: {e}");
+        }
+    })
 }
 
 /// Ctrl-C, or SIGTERM (launchd, systemd, `kill`).

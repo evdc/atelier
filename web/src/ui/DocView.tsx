@@ -11,13 +11,14 @@ import type { FileText } from "../gen/FileText";
 import { commentAnchor } from "../lib/comments";
 import { createDoc } from "../lib/doc";
 import type { DocHandle } from "../lib/docwrite";
-import { isLive, isMarkdown, lineSpan, resolveLink } from "../lib/docpath";
+import { isLive, isMarkdown, resolveLink } from "../lib/docpath";
 import { back, go, href, parentDir } from "../lib/router";
 import { Comments } from "./Comments";
 import { useApp } from "./context";
 import { fileItem, LinksList } from "./Links";
 import { Doc, type DocApi } from "./doc/Doc";
 import type { Heading } from "./mdrender";
+import { Source } from "./Source";
 
 /** Where the reader was in each document this visit, so Back finds them there (by section: heights are estimates). */
 const seen = new Map<string, { h?: string; off: number; top: number }>();
@@ -236,7 +237,7 @@ export function DocView(props: {
           }}
           onScroll={onScroll}
         >
-          <div class="dv-page" classList={{ "cm-wide": withMargin() }} ref={setPage}>
+          <div class="dv-page" classList={{ wide: !md(), "cm-wide": withMargin() }} ref={setPage}>
             <Show when={err()}>
               <p class="err" role="alert">
                 {err()}
@@ -256,6 +257,8 @@ export function DocView(props: {
                 when={md()}
                 fallback={
                   <Source
+                    project={props.project}
+                    path={props.path}
                     text={row()!.text}
                     lines={props.lines}
                     onEl={setContent}
@@ -313,51 +316,6 @@ export function DocView(props: {
         </Show>
       </div>
     </section>
-  );
-}
-
-/** A file's text, with a range of lines marked and scrolled to. Three text nodes, however big the file. */
-function Source(props: {
-  text: string;
-  lines?: [number, number];
-  onEl?: (el: HTMLElement) => void;
-  onPaint?: () => void;
-}) {
-  const parts = createMemo(() => {
-    const t = props.text;
-    const l = props.lines;
-    if (!l) return null;
-    const [start, end] = lineSpan(t, l[0], l[1]);
-    return [t.slice(0, start), t.slice(start, end), t.slice(end)] as const;
-  });
-  let mark: HTMLElement | undefined;
-  createEffect(() => {
-    if (parts())
-      queueMicrotask(() => mark?.scrollIntoView({ block: "center" }));
-  });
-  createEffect(() => {
-    void props.text;
-    queueMicrotask(() => props.onPaint?.());
-  });
-  return (
-    <Show
-      when={parts()}
-      fallback={
-        <pre class="dv-plain" ref={props.onEl}>
-          {props.text}
-        </pre>
-      }
-    >
-      {(p) => (
-        <pre class="dv-plain" ref={props.onEl}>
-          {p()[0]}
-          <mark class="dv-range" ref={mark}>
-            {p()[1]}
-          </mark>
-          {p()[2]}
-        </pre>
-      )}
-    </Show>
   );
 }
 

@@ -103,24 +103,3 @@ export function treeRows(t: Tree, open: ReadonlySet<string>): FileRow[] {
   walk("", 0);
   return out;
 }
-
-/** `[start, end)` offsets of lines `from` to `to` (1-based, inclusive) in `text`, end past the last one's newline.
- *  Lines past the end are clamped to it. */
-export function lineSpan(
-  text: string,
-  from: number,
-  to: number,
-): [number, number] {
-  const lineStart = (line: number) => {
-    let i = 0;
-    for (let n = 1; n < line; n++) {
-      const j = text.indexOf("\n", i);
-      if (j < 0) return text.length;
-      i = j + 1;
-    }
-    return i;
-  };
-  const start = lineStart(from);
-  const nl = text.indexOf("\n", lineStart(to));
-  return [start, nl < 0 ? text.length : nl + 1];
-}

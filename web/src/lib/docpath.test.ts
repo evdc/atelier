@@ -3,7 +3,6 @@ import {
   buildTree,
   byFolder,
   isLive,
-  lineSpan,
   resolveLink,
   treeRows,
 } from "./docpath";
@@ -80,19 +79,5 @@ describe("file tree", () => {
       "Cargo.toml",
       "README.md",
     ]);
-  });
-});
-
-describe("lineSpan", () => {
-  const t = "one\ntwo\nthree\nfour";
-  const span = (a: number, b: number) => t.slice(...lineSpan(t, a, b));
-  it("covers whole lines, newline included", () => {
-    expect(span(2, 3)).toBe("two\nthree\n");
-    expect(span(1, 1)).toBe("one\n");
-    expect(span(4, 4)).toBe("four");
-  });
-  it("clamps past the end", () => {
-    expect(span(3, 99)).toBe("three\nfour");
-    expect(span(50, 60)).toBe("");
   });
 });

@@ -312,11 +312,75 @@
   margin: 0 auto;
   padding: 18px 22px 80px;
 }
-.dv-plain {
+.dv-page.wide {
+  max-width: 1000px;
+}
+
+/* Source: line numbers and fold carets sit in the gutter as generated content, so copying takes only the code. */
+.src {
+  --gut: calc(var(--digits) * 1ch + 2.4ch);
   font: 12.5px/1.5 var(--f-mono);
+}
+.src-b {
+  content-visibility: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  margin: 0;
+  padding-left: var(--gut);
+}
+.sl {
+  position: relative;
+  min-height: 1.5em;
+}
+.sl::before {
+  content: attr(data-n);
+  position: absolute;
+  left: calc(-1 * var(--gut));
+  width: calc(var(--digits) * 1ch);
+  text-align: right;
+  color: var(--ink-3);
+  user-select: none;
+}
+.fc,
+.fe {
+  font-weight: normal;
+  color: var(--ink-3);
+  cursor: pointer;
+  user-select: none;
+}
+.fc {
+  position: absolute;
+  left: calc(-1 * var(--gut) + var(--digits) * 1ch + 0.2ch);
+  width: 2ch;
+  text-align: center;
+  opacity: 0;
+}
+.fc::before {
+  content: "▾";
+}
+.shut .fc::before {
+  content: "▸";
+}
+.src:hover .fc,
+.shut .fc {
+  opacity: 1;
+}
+.fc:hover,
+.fe:hover {
+  color: var(--ink);
+}
+.fe {
+  margin-left: 1ch;
+  padding: 0 0.6ch;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+.fe::before {
+  content: "⋯";
+}
+@media (hover: none) {
+  .fc {
+    opacity: 1;
+  }
 }
 .dv-toc {
   flex: 0 0 230px;
@@ -538,7 +602,7 @@
   font-style: italic;
 }
 /* The lines an at://code/…#L20-41 link points at. */
-.dv-range {
+.sl.on {
   background: color-mix(in oklab, var(--gold) 18%, transparent);
   color: inherit;
 }

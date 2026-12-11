@@ -30,6 +30,10 @@ async fn app() -> (App, tempfile::TempDir) {
 }
 
 async fn session(app: &App, project: &ProjectId, title: &str) -> SessionId {
+    session_in(app, project, title, "/w").await
+}
+
+async fn session_in(app: &App, project: &ProjectId, title: &str, path: &str) -> SessionId {
     let id = SessionId::generate();
     let created = SessionCreated {
         id: id.clone(),
@@ -38,7 +42,7 @@ async fn session(app: &App, project: &ProjectId, title: &str) -> SessionId {
         agent: AgentKind::ClaudeCode,
         workspace: Workspace {
             mode: WorkspaceMode::Direct,
-            path: "/w".into(),
+            path: path.into(),
             branch: None,
             base: None,
             from: None,
@@ -96,7 +100,7 @@ async fn tools_list_describes_every_tool() {
     let (app, _t) = app().await;
     let r = handle(&app, &SessionId::generate(), call(1, "tools/list", Value::Null)).await.unwrap();
     let names: Vec<_> = r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["sessions", "read", "send", "spawn", "links"]);
+    assert_eq!(names, ["sessions", "read", "send", "spawn", "links", "comments", "comment", "resolve"]);
     for t in r["result"]["tools"].as_array().unwrap() {
         assert_eq!(t["inputSchema"]["type"], "object");
         assert!(!t["description"].as_str().unwrap().is_empty());
@@ -188,7 +192,7 @@ fn the_appended_prompt_is_short_and_says_who_you_are() {
         let p = system_prompt(&id, title);
         assert!(p.chars().count() < 1000, "{} chars", p.chars().count());
         assert!(p.contains(id.as_str()) && p.contains("`sessions`") && p.contains("`read`") && p.contains("atelier"));
-        assert!(p.contains("at://code/") && p.contains("`links`"));
+        assert!(p.contains("at://code/") && p.contains("`links`") && p.contains("`comments`"));
         assert!(!p.contains('\n'));
     }
     assert!(system_prompt(&id, "Fix login").contains("(\"Fix login\")"));
@@ -220,4 +224,55 @@ async fn links_tool_lists_both_directions_with_titles() {
     );
     assert_eq!(text(&links(json!({"address": "at://doc/x.md"})).await), "Nothing links to or from at://doc/x.md yet.");
     assert_eq!(links(json!({"address": "AT-9"})).await["error"]["code"], INVALID_PARAMS);
+}
+
+#[tokio::test]
+async fn agents_comment_on_files_reply_and_resolve() {
+    let (app, t) = app().await;
+    let p = project(&app, "mine").await;
+    let wt = t.path().join("wt");
+    std::fs::create_dir_all(&wt).unwrap();
+    std::fs::write(wt.join("PLAN.md"), "# Plan\n\nStore comments in the log.\nNot in the file.\n").unwrap();
+    let me = session_in(&app, &p, "Me", wt.to_str().unwrap()).await;
+    let tool = |name: &'static str, args: Value| {
+        let (app, me) = (app.clone(), me.clone());
+        async move { handle(&app, &me, call(1, "tools/call", json!({"name": name, "arguments": args}))).await.unwrap() }
+    };
+
+    let r = tool("comment", json!({"path": "PLAN.md", "quote": "nowhere", "text": "x"})).await;
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    let r = tool(
+        "comment",
+        json!({"path": "PLAN.md", "quote": "comments in the log", "text": "Why? See at://ticket/AT-1"}),
+    )
+    .await;
+    let out = text(&r).to_owned();
+    assert!(out.ends_with("on PLAN.md at at://code/PLAN.md#L3"), "{out}");
+    let id: i64 = out.trim_start_matches("comment #").split(' ').next().unwrap().parse().unwrap();
+
+    // The person answers; the agent sees the thread, where its quote is now, and the reply.
+    let reply = atelier_proto::Call::CommentAdd {
+        project: p.clone(),
+        path: String::new(),
+        text: "Because it's a fact.".into(),
+        quote: None,
+        reply_to: Some(id),
+    };
+    crate::rpc::handle(&app, Actor::User, None, reply).await.unwrap();
+    std::fs::write(wt.join("PLAN.md"), "# Plan\n\nIntro.\n\nStore comments in the log.\n").unwrap();
+    let r = tool("comments", json!({"path": "PLAN.md"})).await;
+    let out = text(&r);
+    assert!(out.starts_with("Comments on PLAN.md: 1 open, 0 resolved."), "{out}");
+    assert!(out.contains(&format!("#{id} · you · just now · at://code/PLAN.md#L5")), "{out}");
+    assert!(out.contains("> comments in the log") && out.contains("↳ #") && out.contains("the person"), "{out}");
+    let r = tool("comments", json!({})).await;
+    assert!(text(&r).contains("at://doc/PLAN.md · 1 open"), "{}", text(&r));
+
+    let r = tool("resolve", json!({"id": id})).await;
+    assert_eq!(text(&r), format!("#{id} resolved"));
+    let r = tool("comments", json!({"path": "PLAN.md"})).await;
+    assert!(text(&r).starts_with("Comments on PLAN.md: 0 open, 1 resolved (not shown)."), "{}", text(&r));
+    // Agents can't take back what anyone wrote.
+    let del = atelier_proto::Call::CommentDelete { project: p.clone(), id };
+    assert!(crate::rpc::handle(&app, Actor::Agent(me.clone()), None, del).await.is_err());
 }

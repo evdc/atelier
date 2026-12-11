@@ -4,14 +4,17 @@
 //! show what it points at and what points at it.
 //!
 //! Indexed text: every `.atelier/` file (`file.changed`; a new version replaces the file's links) and what was
-//! said in sessions: the person's messages, messages from other sessions and the agent's prose. Not indexed:
-//! tool calls and results, thinking, files outside `.atelier/` (they aren't in the log).
+//! said in sessions: the person's messages, messages from other sessions and the agent's prose; and comments on
+//! files, which link from their file at `#comment-<id>` until they are deleted. Not indexed: tool calls and
+//! results, thinking, files outside `.atelier/` (they aren't in the log).
 
 use std::collections::HashSet;
 
 use anyhow::Result;
-use atelier_core::address::{self, Address, find_all, session_item, ticket_item, ticket_of_path};
-use atelier_core::domain::{AgentMessage, FileChanged, SessionCreated, UserMessage, WorkspaceMode};
+use atelier_core::address::{self, Address, FileAt, find_all, session_item, ticket_item, ticket_of_path};
+use atelier_core::domain::{
+    AgentMessage, CommentAdded, CommentDeleted, FileChanged, SessionCreated, UserMessage, WorkspaceMode,
+};
 use atelier_core::{Event, EventBody, stream};
 use atelier_proto::LinkRow;
 use atelier_store::{Change, Projection};
@@ -46,7 +49,7 @@ impl Projection for Links {
         "links"
     }
     fn version(&self) -> u32 {
-        1
+        2
     }
     fn migrate(&self, db: &Connection) -> rusqlite::Result<()> {
         db.execute_batch(
@@ -63,17 +66,28 @@ impl Projection for Links {
                 at      INTEGER NOT NULL
              ) STRICT;
              CREATE INDEX IF NOT EXISTS links_by_src ON links(src, seq);
-             CREATE INDEX IF NOT EXISTS links_by_dst ON links(dst, seq);",
+             CREATE INDEX IF NOT EXISTS links_by_dst ON links(dst, seq);
+             CREATE INDEX IF NOT EXISTS links_by_seq ON links(seq);
+             -- Every comment and its thread, so deleting a thread can find its replies' links (by their seq).
+             CREATE TABLE IF NOT EXISTS link_comments (
+                id     INTEGER PRIMARY KEY,
+                thread INTEGER NOT NULL,
+                path   TEXT NOT NULL
+             ) STRICT;
+             CREATE INDEX IF NOT EXISTS link_comments_by_thread ON link_comments(thread);",
         )
     }
     fn reset(&self, db: &Connection) -> rusqlite::Result<()> {
-        db.execute_batch("DROP TABLE IF EXISTS links;")
+        db.execute_batch("DROP TABLE IF EXISTS links; DROP TABLE IF EXISTS link_comments;")
     }
 
     fn apply(&mut self, db: &Connection, ev: &Event, out: &mut Vec<Change>) -> Result<()> {
         let kind = ev.kind.as_str();
         if kind == FileChanged::KIND {
             return file_changed(db, ev, out);
+        }
+        if kind == CommentAdded::KIND || kind == CommentDeleted::KIND {
+            return comment(db, ev, out);
         }
         let relevant = kind == SessionCreated::KIND
             || kind == AgentMessage::KIND
@@ -142,12 +156,13 @@ fn file_changed(db: &Connection, ev: &Event, out: &mut Vec<Change>) -> Result<()
         None => file.to_string(),
     };
 
+    // Only the file's own links: its comments link from it too, at their own addresses.
     let old: Vec<(i64, String, String)> = db
-        .prepare_cached("SELECT id, src, dst FROM links WHERE src = ?1")?
-        .query_map([&me], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .prepare_cached("SELECT id, src, dst FROM links WHERE src = ?1 AND src_url = ?2")?
+        .query_map([&me, &me_url], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<rusqlite::Result<_>>()?;
     if !old.is_empty() {
-        db.prepare_cached("DELETE FROM links WHERE src = ?1")?.execute([&me])?;
+        db.prepare_cached("DELETE FROM links WHERE src = ?1 AND src_url = ?2")?.execute([&me, &me_url])?;
     }
     for (id, src, dst) in old {
         changed(out, id, src, dst);
@@ -169,6 +184,52 @@ fn file_changed(db: &Connection, ev: &Event, out: &mut Vec<Change>) -> Result<()
         }
     }
     mentions(&text, project, &me, &me_url, &mut new);
+    insert(db, ev, project, new, out)
+}
+
+/// A comment links from its file, at `#comment-<id>`; deleting it (or its thread) takes those links away.
+fn comment(db: &Connection, ev: &Event, out: &mut Vec<Change>) -> Result<()> {
+    let Some(project) = ev.stream.strip_prefix("p/").filter(|p| !p.contains('/')) else { return Ok(()) };
+    if let Some(d) = parse::<CommentDeleted>(ev) {
+        let ids: Vec<i64> = db
+            .prepare_cached("SELECT id FROM link_comments WHERE id = ?1 OR thread = ?1")?
+            .query_map([d.id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for id in ids {
+            let old: Vec<(i64, String, String)> = db
+                .prepare_cached("SELECT id, src, dst FROM links WHERE seq = ?1")?
+                .query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            db.prepare_cached("DELETE FROM links WHERE seq = ?1")?.execute([id])?;
+            db.prepare_cached("DELETE FROM link_comments WHERE id = ?1")?.execute([id])?;
+            for (id, src, dst) in old {
+                changed(out, id, src, dst);
+            }
+        }
+        return Ok(());
+    }
+    let Some(c) = parse::<CommentAdded>(ev) else { return Ok(()) };
+    // A reply lives on its thread's file, whatever its own `path` says.
+    let (thread, path) = match c.reply_to {
+        Some(to) => {
+            let known = db
+                .prepare_cached("SELECT thread, path FROM link_comments WHERE id = ?1")?
+                .query_row([to], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+                .optional()?;
+            // A reply to a deleted thread is dropped, as in the comments view.
+            let Some(t) = known else { return Ok(()) };
+            t
+        }
+        None => (ev.seq, c.path),
+    };
+    db.prepare_cached("INSERT OR IGNORE INTO link_comments (id, thread, path) VALUES (?1, ?2, ?3)")?
+        .execute(params![ev.seq, thread, path])?;
+    let file = Address::File { path, at: None };
+    let me = file.item(project);
+    let Address::File { path, .. } = file else { unreachable!() };
+    let url = Address::File { path, at: Some(FileAt::Anchor(format!("comment-{}", ev.seq))) }.to_string();
+    let mut new = Vec::new();
+    mentions(&c.text, project, &me, &url, &mut new);
     insert(db, ev, project, new, out)
 }
 
@@ -415,6 +476,51 @@ mod tests {
             ["works-on", "mentions"]
         );
         assert!(of(&store, "p/P/file/nope.md").await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn comments_link_from_their_file_until_deleted() {
+        use atelier_core::domain::{CommentAdded, CommentDeleted};
+        let (store, _d) = store().await;
+        let t = ".atelier/tickets/AT-2.md";
+        store.append_one(file(t, Some("See at://doc/x.md"))).await.unwrap();
+        let comment = |path: &str, text: &str, reply_to| {
+            NewEvent::new(
+                "p/P",
+                Actor::User,
+                &CommentAdded { path: path.into(), quote: None, text: text.into(), reply_to },
+            )
+        };
+        let root = store.append_one(comment(t, &format!("Asked in at://session/{S1}#4"), None)).await.unwrap().seq;
+        // A reply's links are on its thread's file, whatever path it names.
+        let reply = store.append_one(comment("other.md", "and at://ticket/AT-9", Some(root))).await.unwrap().seq;
+        let back = store.read(|c| list(c, &format!("s/{S1}"))).await.unwrap();
+        assert_eq!(
+            (back[0].src.as_str(), back[0].src_url.as_str(), back[0].context.as_str()),
+            (
+                "p/P/ticket/AT-2",
+                format!("at://doc/.atelier/tickets/AT-2.md#comment-{root}").as_str(),
+                back[0].context.as_str()
+            )
+        );
+        assert_eq!(
+            of(&store, "p/P/ticket/AT-9").await,
+            [("p/P/ticket/AT-2".into(), "mentions".into(), "at://ticket/AT-9".into())]
+        );
+        assert_eq!(
+            store.read(|c| list(c, "p/P/ticket/AT-9")).await.unwrap()[0].src_url,
+            format!("at://doc/.atelier/tickets/AT-2.md#comment-{reply}")
+        );
+
+        // A new version of the file replaces its own links, not its comments'.
+        store.append_one(file(t, Some("Nothing now"))).await.unwrap();
+        assert!(of(&store, "p/P/file/x.md").await.is_empty());
+        assert_eq!(of(&store, &format!("s/{S1}")).await.len(), 1);
+
+        // Deleting the thread takes the reply's links too.
+        store.append_one(NewEvent::new("p/P", Actor::User, &CommentDeleted { id: root })).await.unwrap();
+        assert!(of(&store, &format!("s/{S1}")).await.is_empty());
+        assert!(of(&store, "p/P/ticket/AT-9").await.is_empty());
     }
 
     #[test]

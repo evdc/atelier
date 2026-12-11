@@ -977,7 +977,7 @@ async fn agents_see_other_sessions_through_the_mcp_server() {
     let args = std::fs::read_to_string(git_out_path(Path::new(&wpath), "--git-dir").join("atelier-fake-args")).unwrap();
     assert!(
         args.contains(
-            "--allowedTools mcp__atelier__sessions,mcp__atelier__read,mcp__atelier__send,mcp__atelier__links"
+            "--allowedTools mcp__atelier__sessions,mcp__atelier__read,mcp__atelier__send,mcp__atelier__links,mcp__atelier__comments,mcp__atelier__comment,mcp__atelier__resolve"
         ),
         "{args}"
     );
@@ -2092,6 +2092,53 @@ async fn links_view_gathers_addresses_from_files_and_sessions() {
     assert_eq!(snap["rows"][0]["src_url"], "at://ticket/AT-1");
     std::fs::write(&ticket, "---\nid: AT-1\nstatus: open\n---\nNo links now.\n").unwrap();
     c.until(|m| m["watch"] == 4 && m["remove"].as_array().is_some_and(|r| r.contains(&key))).await;
+    app.supervisor.shutdown().await;
+}
+
+#[tokio::test]
+async fn comments_on_a_file_are_watched_and_link_from_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = repo_with_commit(tmp.path()).await;
+    let (app, addr) = boot(tmp.path(), Duration::from_secs(600)).await;
+    let mut c = Client::connect(addr, "secret").await;
+    let project = c.rpc("project.add", json!({"path": repo.to_str().unwrap()})).await["id"].clone();
+    let p = project.as_str().unwrap().to_owned();
+
+    c.send(json!({"t": "watch", "id": 5, "view": "comments", "scope": format!("{p}/src/main.rs")})).await;
+    c.until(|m| m["t"] == "snapshot" && m["watch"] == 5).await;
+    c.send(json!({"t": "watch", "id": 6, "view": "links", "scope": format!("p/{p}/ticket/AT-3")})).await;
+    c.until(|m| m["t"] == "snapshot" && m["watch"] == 6).await;
+    let quote = json!({"exact": "fn main", "prefix": "", "suffix": "() {", "hash": "00"});
+    let id = c
+        .rpc(
+            "comment.add",
+            json!({"project": project, "path": "src/main.rs", "quote": quote, "text": "Part of at://ticket/AT-3"}),
+        )
+        .await["id"]
+        .as_i64()
+        .unwrap();
+    let up = c.until(|m| m["watch"] == 5 && m["t"] == "patch").await;
+    assert_eq!(up["upsert"][0]["quote"]["exact"], "fn main");
+    assert_eq!(up["upsert"][0]["actor"], "user");
+    let link = c.until(|m| m["watch"] == 6 && m["t"] == "patch").await;
+    assert_eq!(link["upsert"][0]["src_url"], format!("at://doc/src/main.rs#comment-{id}"));
+
+    c.rpc("comment.add", json!({"project": project, "path": "", "text": "ok", "reply_to": id})).await;
+    let reply = c
+        .until(|m| m["watch"] == 5 && m["t"] == "patch" && m["upsert"][0]["thread"] == id && m["upsert"][0]["id"] != id)
+        .await;
+    assert_eq!(reply["upsert"][0]["path"], "src/main.rs");
+    c.rpc("comment.resolve", json!({"project": project, "id": id, "resolved": true})).await;
+    c.until(|m| m["watch"] == 5 && m["upsert"][0]["resolved"] == true).await;
+    let err = rpc_err(&mut c, "comment.add", json!({"project": project, "path": "../x", "text": "no"})).await;
+    assert!(err.contains("inside the project"), "{err}");
+
+    // Deleting the thread takes its reply, and the link its text made.
+    let from = c.seen.len();
+    c.rpc("comment.delete", json!({"project": project, "id": id})).await;
+    let gone = c.until_after(from, |m| m["watch"] == 5 && m["remove"].as_array().is_some_and(|r| r.len() == 2)).await;
+    assert!(gone["remove"].as_array().unwrap().contains(&json!(id.to_string())));
+    c.until_after(from, |m| m["watch"] == 6 && m["remove"].as_array().is_some_and(|r| !r.is_empty())).await;
     app.supervisor.shutdown().await;
 }
 

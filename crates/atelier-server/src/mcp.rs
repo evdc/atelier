@@ -36,7 +36,8 @@ const SYSTEM_PROMPT: &str = "You are Atelier session {id} (\"{title}\"). Other s
     `atelier` MCP server. To point at something, write its address in your reply or in a file; the person sees \
     a link, and `links` lists what points at a thing: at://ticket/<id>, at://doc/<path>#<heading>, \
     at://code/<path>#L<from>-<to> (any file; paths from the project root), at://session/<id>#<n> (n as `read` \
-    shows it), at://commit/<sha>.";
+    shows it), at://commit/<sha>. Comments on files: `comments`, `comment`, \
+    `resolve`.";
 const MAX_PROMPT_TITLE_CHARS: usize = 80;
 
 pub fn system_prompt(id: &SessionId, title: &str) -> String {

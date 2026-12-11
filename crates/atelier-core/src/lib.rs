@@ -9,6 +9,7 @@ pub mod address;
 pub mod domain;
 pub mod event;
 pub mod ids;
+pub mod quote;
 pub mod stream;
 
 pub use event::{Actor, Event, EventBody, NewEvent, Seq};

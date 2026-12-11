@@ -434,3 +434,63 @@ pub struct PermissionAnswered {
     pub decision: PermissionDecision,
 }
 kind!(PermissionAnswered, "permission.answered");
+
+// ─── comments (stream: p/<project>) ─────────────────────────────────────────
+
+/// A comment on a file, by the person or an agent. Its id is this event's seq. Comments live in the log, not in
+/// the file: they don't touch the text, and they hold through edits by quoting what they are about
+/// ([`crate::quote`]). Any file can have them, mirrored or not.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CommentAdded {
+    /// Relative to the project root, `/`-separated.
+    pub path: String,
+    /// The text it is about. `None` for a reply, or for a comment on the whole file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<Quote>,
+    /// Markdown; `at://` addresses in it are links.
+    pub text: String,
+    /// The thread this answers: the id of its first comment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "number | null")]
+    pub reply_to: Option<Seq>,
+}
+kind!(CommentAdded, "comment.added");
+
+/// Where a comment points: the W3C Web Annotation `TextQuoteSelector` (the selected text and a little on either
+/// side), plus the version of the file it was made on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Quote {
+    pub exact: String,
+    /// Up to 32 characters just before `exact`.
+    #[serde(default)]
+    pub prefix: String,
+    /// Up to 32 characters just after it.
+    #[serde(default)]
+    pub suffix: String,
+    /// `hash` (as in `DocRow`) of the text it was made on; empty if unknown.
+    #[serde(default)]
+    pub hash: String,
+}
+
+/// A thread was marked done, or (with `reopened`) not done after all.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CommentResolved {
+    /// The thread: its first comment's id.
+    #[ts(type = "number")]
+    pub id: Seq,
+    #[serde(default)]
+    pub reopened: bool,
+}
+kind!(CommentResolved, "comment.resolved");
+
+/// A comment was taken back. Deleting a thread's first comment deletes the thread.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CommentDeleted {
+    #[ts(type = "number")]
+    pub id: Seq,
+}
+kind!(CommentDeleted, "comment.deleted");

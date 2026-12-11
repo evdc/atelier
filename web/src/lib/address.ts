@@ -134,7 +134,9 @@ export function routeOf(
       return { name: "tickets", project, ticket: a.id };
     case "file": {
       const t = ticketOfPath(a.path);
-      if (t && !a.lines) return { name: "tickets", project, ticket: t };
+      // A comment on a ticket opens the ticket's file, where comments are shown.
+      if (t && !a.lines && !a.anchor?.startsWith("comment-"))
+        return { name: "tickets", project, ticket: t };
       const r: Route = { name: "doc", project, path: a.path };
       if (a.anchor) r.anchor = a.anchor;
       if (a.lines) r.lines = a.lines;
@@ -165,6 +167,8 @@ export function labelOf(
       const name = t ?? a.path.slice(a.path.lastIndexOf("/") + 1);
       if (a.lines)
         return `${name}:${a.lines[0]}${a.lines[1] === a.lines[0] ? "" : `–${a.lines[1]}`}`;
+      const c = /^comment-(\d+)$/.exec(a.anchor ?? "");
+      if (c) return `comment #${c[1]} on ${name}`;
       return a.anchor ? `${name} § ${a.anchor.replace(/-/g, " ")}` : name;
     }
     case "session": {

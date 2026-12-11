@@ -645,7 +645,21 @@ link the same way; no tool is needed to make a link (agents learn the scheme fro
 - **Agents.** `links { address }` on the MCP server lists both directions, pre-allowed like `read`.
 - **Not yet.** Anchors that hold when code moves (path + symbol + content fingerprint); addresses in code comments and
   other files outside `.atelier/` (they aren't in the log); `at://` as an OS URL scheme (Tauri); scrolling a session
-  to `#n`; a "Link to…" action on a selection.
+  to `#n`. ("Link to…" on a selection is the comment toolbar's "Copy link", below.)
+
+### 12.1 Comments **[implemented: AT-047]**
+
+A comment is something that happens, so it is an event (`comment.added`/`.resolved`/`.deleted` on the project's
+stream), never text in the file. Any file can have them. Each is anchored by a quote (`exact` plus ~32 characters of
+`prefix`/`suffix`, and the hash of the version it was made on: the W3C `TextQuoteSelector`), found again on every
+render by matching letters and digits only, so rendered and source text find each other; small edits to the quoted
+text re-anchor, and a quote that's gone leaves the comment *detached* (shown with its original quote).
+`atelier-core::quote` and `web/src/lib/quote.ts` implement the same matching. A comment's text is Markdown, and its
+`at://` addresses are links *from the file*, at `at://doc/<path>#comment-<id>`, so a session a comment names lists
+it, and following that address opens the file at the thread. In the UI the quoted text is underlined in gold (CSS
+Custom Highlight API: the document's DOM is never touched) with the threads in the margin, or below the text when
+narrow. Agents use MCP `comments`, `comment` and `resolve`. Sending a file's comments to a session as one review
+message is AT-050.
 
 ## 13. Open questions
 

@@ -5,6 +5,7 @@ import type { Effort } from "./Effort";
 import type { Image } from "./Image";
 import type { PermissionDecision } from "./PermissionDecision";
 import type { ProjectId } from "./ProjectId";
+import type { Quote } from "./Quote";
 import type { SessionId } from "./SessionId";
 import type { WorkspaceMode } from "./WorkspaceMode";
 
@@ -41,4 +42,4 @@ hidden?: boolean, } } | { "method": "fs.suggest", "params": Record<symbol, never
 /**
  * Sessions to return (default 30, at most 100).
  */
-limit?: number, } } | { "method": "terminal.open", "params": { project: ProjectId, session?: SessionId, cols: number, rows: number, } } | { "method": "terminal.close", "params": { term: number, } };
+limit?: number, } } | { "method": "terminal.open", "params": { project: ProjectId, session?: SessionId, cols: number, rows: number, } } | { "method": "terminal.close", "params": { term: number, } } | { "method": "comment.add", "params": { project: ProjectId, path: string, text: string, quote?: Quote, reply_to?: number, } } | { "method": "comment.resolve", "params": { project: ProjectId, id: number, resolved: boolean, } } | { "method": "comment.delete", "params": { project: ProjectId, id: number, } };

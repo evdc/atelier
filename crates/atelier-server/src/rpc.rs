@@ -14,8 +14,9 @@
 
 use anyhow::{Context, Result, anyhow, bail};
 use atelier_core::domain::{
-    AgentKind, AgentMessage, MessageMode, ProjectAdded, ProjectGitChanged, ProjectRemoved, SessionArchived,
-    SessionCreated, SessionRenamed, SessionUnarchived, WorkspaceMode, WorkspaceRemoved,
+    AgentKind, AgentMessage, CommentAdded, CommentDeleted, CommentResolved, MessageMode, ProjectAdded,
+    ProjectGitChanged, ProjectRemoved, Quote, SessionArchived, SessionCreated, SessionRenamed, SessionUnarchived,
+    WorkspaceMode, WorkspaceRemoved,
 };
 use atelier_core::{Actor, NewEvent, ProjectId, Seq, SessionId, stream};
 use atelier_proto::{AgentSettings, Archived, BoardConfig, Call, ProjectRow, SessionRow, SessionStatus};
@@ -341,7 +342,86 @@ pub async fn handle(app: &App, actor: Actor, cause: Option<Seq>, call: Call) -> 
             app.terminals.close(term)?;
             Ok(Value::Null)
         }
+        Call::CommentAdd { project, path, text, quote, reply_to } => {
+            let id = comment_add(app, &actor, cause, &project, path, text, quote, reply_to).await?;
+            Ok(json!({ "id": id }))
+        }
+        Call::CommentResolve { project, id, resolved } => {
+            let c = comment_row(app, &project, id).await?;
+            let root = if c.id == c.thread { c } else { comment_row(app, &project, c.thread).await? };
+            if root.resolved != resolved {
+                let body = CommentResolved { id: root.id, reopened: !resolved };
+                app.store.append_one(event(stream::project(&project), &actor, cause, &body)).await?;
+            }
+            Ok(Value::Null)
+        }
+        Call::CommentDelete { project, id } => {
+            comment_row(app, &project, id).await?;
+            app.store.append_one(event(stream::project(&project), &actor, cause, &CommentDeleted { id })).await?;
+            Ok(Value::Null)
+        }
     }
+}
+
+const MAX_COMMENT_CHARS: usize = 20_000;
+const MAX_QUOTE_CHARS: usize = 4_000;
+
+/// Checks a comment and logs it on the project's stream. Returns its id.
+#[allow(clippy::too_many_arguments)]
+async fn comment_add(
+    app: &App,
+    actor: &Actor,
+    cause: Option<Seq>,
+    project: &ProjectId,
+    path: String,
+    text: String,
+    quote: Option<Quote>,
+    reply_to: Option<Seq>,
+) -> Result<Seq> {
+    let p = project_row(app, project.as_str()).await?;
+    let text = text.trim().to_owned();
+    if text.is_empty() {
+        bail!("the comment is empty");
+    }
+    if text.chars().count() > MAX_COMMENT_CHARS {
+        bail!("a comment is at most {MAX_COMMENT_CHARS} characters");
+    }
+    let body = match reply_to {
+        Some(to) => {
+            let thread = comment_row(app, &p.id, to).await?;
+            CommentAdded { path: thread.path, quote: None, text, reply_to: Some(thread.thread) }
+        }
+        None => {
+            if !atelier_core::address::is_path(&path) {
+                bail!("{path:?} isn't a path inside the project");
+            }
+            let quote = match quote {
+                Some(q) if q.exact.trim().is_empty() => None,
+                Some(q) if q.exact.chars().count() > MAX_QUOTE_CHARS => {
+                    bail!("quote at most {MAX_QUOTE_CHARS} characters")
+                }
+                Some(q) => Some(Quote {
+                    prefix: last_chars(&q.prefix, atelier_core::quote::CONTEXT),
+                    suffix: q.suffix.chars().take(atelier_core::quote::CONTEXT).collect(),
+                    hash: q.hash.chars().take(64).collect(),
+                    exact: q.exact,
+                }),
+                None => None,
+            };
+            CommentAdded { path, quote, text, reply_to: None }
+        }
+    };
+    Ok(app.store.append_one(event(stream::project(&p.id), actor, cause, &body)).await?.seq)
+}
+
+fn last_chars(s: &str, n: usize) -> String {
+    let len = s.chars().count();
+    s.chars().skip(len.saturating_sub(n)).collect()
+}
+
+async fn comment_row(app: &App, project: &ProjectId, id: Seq) -> Result<atelier_proto::CommentRow> {
+    let row = app.store.read(move |c| views::comments::get(c, &id.to_string())).await?;
+    row.filter(|r| r.project.as_str() == project.as_str()).with_context(|| format!("no comment #{id} in this project"))
 }
 
 /// The directory a `file.read`/`file.list` looks in: the project checkout, or the worktree of a session of it.

@@ -77,6 +77,13 @@ describe("addresses", () => {
       session: "s1",
       at: 7,
     });
+    // A comment on a ticket opens its file, where the comment shows.
+    expect(route("at://doc/.atelier/tickets/AT-1.md#comment-12")).toEqual({
+      name: "doc",
+      project: "P",
+      path: ".atelier/tickets/AT-1.md",
+      anchor: "comment-12",
+    });
     expect(route("at://session/gone")).toBeNull();
     expect(route("at://commit/abcd")).toBeNull();
   });
@@ -91,6 +98,9 @@ describe("addresses", () => {
       "DESIGN.md § source of truth",
     );
     expect(label("at://doc/.atelier/tickets/AT-2.md")).toBe("AT-2");
+    expect(label("at://doc/notes/plan.md#comment-12")).toBe(
+      "comment #12 on plan.md",
+    );
     expect(label("at://session/s1#3")).toBe("“Fix login” #3");
     expect(label("at://session/01a25889-2d40")).toBe("session 01a25889");
   });

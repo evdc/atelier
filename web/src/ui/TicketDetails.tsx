@@ -1,11 +1,12 @@
-import { onCleanup, Show } from "solid-js";
+import { createSignal, onCleanup, Show } from "solid-js";
 import type { ProjectRow } from "../gen/ProjectRow";
 import type { TicketRow } from "../gen/TicketRow";
 import type { OnTicket } from "../lib/ticketSessions";
 import { createDoc } from "../lib/doc";
+import { Comments } from "./Comments";
 import { useApp } from "./context";
 import { EdgeSwipe } from "./EdgeSwipe";
-import { Doc } from "./doc/Doc";
+import { Doc, type DocApi } from "./doc/Doc";
 import { TicketHeader } from "./doc/TicketHeader";
 import { LinksList, ticketItem } from "./Links";
 import { TicketSessions } from "./TicketSessions";
@@ -32,6 +33,10 @@ export function TicketDetails(props: {
   const doc = createDoc(conn, props.project, path);
 
   let sheet: HTMLElement | undefined;
+  const [body, setBody] = createSignal<HTMLElement>();
+  const [content, setContent] = createSignal<HTMLElement>();
+  const [painted, setPainted] = createSignal(0);
+  let api: DocApi | undefined;
   // Escape belongs to whatever is open on top of the board first (the move menu, the column editor).
   const onKey = (e: KeyboardEvent) =>
     e.key === "Escape" &&
@@ -68,7 +73,7 @@ export function TicketDetails(props: {
           ×
         </button>
       </div>
-      <div class="bd-sheet-body">
+      <div class="bd-sheet-body" ref={setBody}>
         <Show
           when={props.ticket && doc.row()}
           fallback={
@@ -84,6 +89,11 @@ export function TicketDetails(props: {
             conn={conn}
             handle={doc.handle}
             onTicket={props.onOpen}
+            onApi={(a) => (api = a)}
+            onPaint={() => {
+              setContent(api?.el());
+              setPainted((n) => n + 1);
+            }}
             header={
               <>
                 <TicketHeader
@@ -118,6 +128,16 @@ export function TicketDetails(props: {
                 </Show>
               </>
             }
+          />
+          <Comments
+            project={props.project}
+            path={path}
+            text={doc.row()!.text}
+            hash={doc.row()!.hash}
+            content={content}
+            page={body}
+            painted={painted()}
+            wide={false}
           />
         </Show>
       </div>
